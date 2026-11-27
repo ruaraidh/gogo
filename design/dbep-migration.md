@@ -1,43 +1,95 @@
 # gogo: becoming a DBE-P consumer
 
-Status: plan, for review. Depends on `dbep` v0.6 and on didi steps 1 to 3 (`didi/MIGRATION.md`).
+Status: plan, revised 2026-11-27 (supersedes the starter-kit version). Depends on `dbep` 0.6.1 (protocol `DBE-P/0.6`) and, from G3 on, on
+didi steps 1 to 4 (`didi/MIGRATION.md`).
 
 ## Aim
 
-gogo describes a scenario and computes knowledge. All dynamics come from a back-end that implements DBE-P. The legacy numerical path (own RK8 and cached sensitivities) is retired once the back-end route matches it.
+gogo describes a scenario and computes knowledge. All dynamics reach the core through DBE-P back-ends: gogo's own analytic segments
+(cruise, Kepler, secular J2, patched conic) and didi's numerical propagator. The legacy numerical path (`core/numeric.py`, `_dop853.py`)
+is retired once proximity operations run on didi.
+
+## Decisions (2026-11-27)
+
+1. **Analytic back-ends first.** The consumer layer is built and tested against back-ends made from gogo's analytic segments. They are
+   exact and are the maths the golden record was made with, so parity holds to rounding and a mismatch can only be a consumer bug.
+   didi comes in afterwards, where differences of ephemeris and time scale are expected and are measured on their own.
+2. **The analytic back-ends live in gogo for now**, in `gogo/backends/`, importing only `dbep` (and gogo's dynamics). They can move to
+   didi later at little cost, because they depend on nothing else.
+3. **Ecliptic axes stay in gogo's interface; DBE-P stays ICRF-only.** A back-end whose native axes are ecliptic (the planetocentric
+   flyby arc) rotates to ICRF internally, by the fixed J2000 obliquity. gogo's `equatorial` axes (J2000 mean equator) are declared as
+   ICRF: they differ by the frame bias, about 0.1 µrad, far below gogo's other approximations.
+4. **Proximity goes straight to didi.** The legacy RK8 cache is not wrapped as a back-end: proximity operations use didi's integrated
+   small body (didi step 4). This drops the earlier step G0 ("LegacyNumeric").
+
+## Rules at the boundary
+
+- **Time.** gogo's internal time stays "seconds since the scenario start". Back-ends take TDB seconds past J2000: the boundary adds the
+  start epoch. Until G3 gogo treats UTC as TDB, as today (`gogo/epoch.py`), and every back-end is gogo's own, so nothing changes
+  numerically. From G3 the boundary converts UTC to TDB (TT − UTC = 69.184 s since 2017, TDB − TT below 2 ms): the Earth moves by about
+  2000 km in that time, so parity with the golden record is no longer to rounding (see Acceptance).
+- **States.** gogo builds a `StateRequest` (centre and ICRF axes per slice) and never converts a state returned by a back-end. It still
+  converts what the *user* gives (initial states, priors in ecliptic axes or Kepler elements) once, when the model is built
+  (`gogo/frames.py`), and may rotate a *reported* covariance into the axes the user asked for. Those are inputs and presentation, not
+  dynamics.
+- **Names and units.** gogo's registry names (`probe.accel[0]`, `GM`, `Cr`) are bound to descriptor names (`gm:EROS`, `cr_a_m`) by the
+  registry; DBE-P names contain no `.` or `,`. SRP: gogo's `Cr` with a fixed area-to-mass ratio in m²/kg maps to `cr_a_m` in km²/kg
+  (`cr_a_m = Cr · A/m · 1e-6`); the registry carries the factor in its scaling.
+- **Process noise** is already a set of impulse parameters at arc boundaries (`compile.py`), which is DBE-P's rule (section 12, rule 4).
 
 ## Order of work
 
-**G0. Consumer layer on the existing numerics.** Add `dbep` as a dependency. Write `gogo/core/backend.py`: build a `StateRequest` and a `Requires` from the scenario, build the back-end, call `dbep.check`,
-and bind the parameter registry to the descriptor. Wrap the *current* numerical path as a DBE-P back-end (`LegacyNumeric`) and run `dbep`'s conformance checks on it. *Done when:* the legacy path passes the conformance
-suite, so that the consumer can be written and tested against a back-end we trust before didi is involved.
+**G0. Analytic back-ends.** `gogo/backends/analytic.py`: one back-end per segment type (`Cruise`, `Kepler`, `KeplerJ2`, `Planetocentric`)
+with `step` from the existing `propagate`, `J["z"]` and `J["u"]["dv"]` from the existing transition matrix, `J["t"]` (zero natively: the
+segments are autonomous) and `J["dt"]` (the flow derivative), exact `dense` output (an analytic arc is evaluated at any epoch, so there is no
+interpolation error), centre conversion through `dbep.Converted` (the flyby planet's `planet_state` supplies the time terms) and the
+ecliptic-to-ICRF rotation inside the planetocentric back-end. Time inputs in TDB seconds past J2000 (the planet's mean longitude is referred
+to J2000 rather than to the scenario start). *Done when:* `check_meta`, `check_step_jacobians` (at an epoch in the scenario's decade, not
+near t = 0), `check_dense` and `check_chaining` pass for every segment type, with tolerances stated in the step note, and a request for an
+unsupported centre is refused at construction.
 
-**G1. Composition (section 12).** Replace the cached `Psi(t)` of `core/numeric.py` by chaining `J["z"]` and `J["p"]` of steps, and by observation Jacobians from `dense(t, partials=True)`. Time-tag and boundary-epoch
-derivatives follow section 12, rule 3 and rule 7. *Done when:* the golden tests pass and the observation Jacobians agree with finite differences of the whole pipeline (as in `dbep/examples/example_oscillator.py`).
+**G1. Consumer layer and composition (DBE-P section 12).** `gogo/core/backend.py`: build the `StateRequest` and `Requires` from the scenario,
+build the back-ends outside the core, call `dbep.check`, bind the registry to the descriptor names. The chain (`core/trajectory.py`) takes
+its arc transitions from back-end steps: chain `J["z"]`, accumulate impulse and parameter sensitivities, take observation Jacobians from
+`dense(t, partials=True)`, apply the epoch rule (section 12, rule 7) at patches and manoeuvre times. *Done when:* the closed-form and flyby
+golden cases pass at their **existing** tolerances (1e-9 and 1e-8: the maths is unchanged), the observation Jacobians agree with finite
+differences of the whole pipeline (as in `dbep/examples/example_oscillator.py`), and the warm run time is no worse than today's
+(`docs/performance.md`).
 
-**G2. Kepler arc as a back-end.** The analytic Kepler / patched-conic arc becomes a back-end honouring the same `StateRequest`, so that it can be compared with the numeric back-end (conformance) and swapped. Decision to confirm:
-it lives in didi (all back-ends in one place, gogo purely a consumer) or in gogo (it is gogo's own model). The default assumed here is didi. Mixed chains (Kepler arc then numeric arc) follow section 12, rule 6. *Done when:* a flyby scenario gives the same
-knowledge through both arcs within the stated tolerance.
+**G2. Proximity on didi** (needs didi steps 1 to 4). The proximity families (the spacecraft relative to a small body on a heliocentric
+orbit, GM and SRP estimated, manoeuvres, the handover from a heliocentric cruise) use didi with the small body as an integrated body and
+the spacecraft state requested relative to it. *Done when:* `dbep.check` passes at model construction, the proximity golden cases agree
+with the record to a tolerance stated and explained in the step note (the force models differ: didi has third bodies and DE440, the legacy
+cache has neither), and the benchmark (cost per scenario, memory of `dense(partials=True)`, compile time) is in `docs/performance.md`.
 
-**G3. Switch the numeric route to didi.** Replace `LegacyNumeric` by the didi adapter. Measure: cost per scenario, memory of the dense buffer, compile time. *Done when:* the golden tests agree to the stated tolerance, the benchmark is recorded in
-`docs/performance.md`, and `core/numeric.py`, `_dop853.py` and their tests are removed (or kept as a frozen oracle only if the user asks).
+**G3. Time scale and ephemeris.** UTC to TDB at the boundary; gogo's own planet and Earth positions (Standish elements) compared with
+didi's DE440 where a scenario uses both. *Done when:* the differences are measured and documented per golden family, the golden cases that
+change are re-recorded one at a time with the reason, and `core/numeric.py`, `_dop853.py` and their tests are removed (or kept as a frozen
+oracle if the user asks).
 
-**G4. Latency, manoeuvre times, process noise.** Ground latency (a delay per observation), manoeuvre and boundary epochs as estimated or analysed parameters, process noise injected through slice roles (`velocity`, `position`/`velocity` pair) in the requested coordinates.
+**G4. Latency, manoeuvre times, process noise.** Ground latency (a delay per observation), manoeuvre and boundary epochs as estimated or
+analysed parameters through section 12 rule 7, process noise through slice roles in the requested coordinates.
 
-**G5. Orientation consumer.** Landmark and lidar observations through `backend.orientation(body, t, p)`: the rotation as a quaternion with `J["p"]` for the estimated orientation parameters, combined with the state sensitivities as in the spec.
+**G5. Orientation consumer.** Landmark and lidar observations through `backend.orientation(body, t, p)`: the rotation as a quaternion with
+`J["p"]` for the estimated orientation parameters, combined with the state sensitivities as in the spec. Which package provides the
+orientation model is an open DBE-P question (didi already has IAU models with the Moon's periodic terms).
 
 ## Acceptance for every step
 
-* the golden tests agree to a tolerance written in the step's note;
-* `dbep.check` passes at model construction;
-* no gogo code converts states, differentiates through an integrator or carries an ephemeris for state conversion;
-* the user guide and `docs/architecture.md` describe the new route; `mkdocs build --strict` passes.
+- the golden tests agree to the tolerance written in the step note (G0 and G1: the existing family tolerances);
+- `dbep.check` passes at model construction;
+- no gogo code converts a state returned by a back-end or differentiates through an integrator; conversions of user inputs and of reported
+  covariances stay in `gogo/frames.py`;
+- `gogo/core` imports `dbep`, never `gogo.backends` or `didi`: back-ends are built in the scenario layer and handed in;
+- the user guide and `docs/architecture.md` describe the new route; `mkdocs build --strict` passes.
 
 ## Risks
 
 | Risk | Handling |
 |---|---|
-| Memory and time of `dense(partials=True)` at every quadrature node | measure in G3; request the partials only where the observation needs them (`partials` is a static flag) |
-| A back-end's interpolation error enters the information matrix | state the order and error per back-end; conformance tolerance follows it |
+| The extra layer slows the closed-form families, which run in milliseconds today | G1 acceptance includes the warm run time; the back-ends are pure JAX and jit with the chain |
+| A parity gap that looks like a bug in either side | G0/G1 use the same maths as the record, so a gap there is a consumer bug; physical differences only enter at G2 and G3, one at a time |
+| Memory and time of `dense(partials=True)` at every quadrature node (G2) | measure in G2; request partials only where an observation needs them (`partials` is a static flag) |
+| A back-end's interpolation error enters the information matrix | analytic back-ends have none; didi states its order and error, and the G2 tolerance follows it |
 | Conditioning of GM against position in km | registry scaling (already gogo's job) |
-| Parity gap that looks like a bug in either side | the legacy oracle in G0 separates consumer bugs from back-end bugs |
+| Ecliptic and equatorial axes are both "inertial J2000" but not both ICRF | the rotation lives in the back-end (decision 3); the 0.1 µrad frame bias is stated, not modelled |

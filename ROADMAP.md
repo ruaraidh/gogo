@@ -32,13 +32,17 @@ Legend: [x] done, [ ] open.
 - [ ] Phase 7 fidelity (coloured noise, light time, occultation)
 - [ ] Validation against real OD data
 - [ ] Phase 8 packaging (API policy, performance report, CI link check)
+- [ ] DBE-P migration: analytic back-ends, consumer layer, proximity via didi (`design/dbep-migration.md`, steps G0 to G5)
 
 ### Decisions taken
 - One continuous epoch state `p` through flybys (no arc break in v1).
 - Light time and two-way links deferred to a late phase.
 - Additional observables (delta-DOR, angles) come early; **extensibility of the observable set is a first-class design goal**.
 - Reference mission (cruise + flyby from a known mission) to be provided by the user, TBD.
-- Internal simple Kepler / patched-conic physics only; no external physics backend.
+- ~~Internal simple Kepler / patched-conic physics only; no external physics backend.~~ **Superseded (2026-11-27):** gogo becomes a
+  consumer of the dynamics back-end protocol DBE-P (package `dbep`). Its analytic segments (cruise, Kepler, J2, patched conic) become
+  DBE-P back-ends that stay in gogo for now (`gogo/backends/`); numerical dynamics come from didi (formerly orbprop), starting with
+  proximity operations. Plan: `design/dbep-migration.md`.
 - **Phase 1 is split in two (decided 2026-11-09):** 1a re-implements the *existing* Phase 0 model
   (constant-velocity cruise, fixed Earth centre) in JAX with the cache-and-scenario machinery, so
   that the match to the Phase 0 reference is exact and cache, interpolation, bias elimination and
@@ -739,3 +743,11 @@ Plan: `design/architecture-proposal.md` (what and why), `design/implementation-p
 - **Open (saved for later):** compile before computing. The cost of a first `evolution` (about 13 s here) is JAX compiling for the table sizes. Options: `Scenario.compile()` (run the computation once on the scenario's own tables, for a notebook setup cell or the start-up of a web app) and JAX's persistent compilation cache (`jax_compilation_cache_dir`, so a restart skips the compile; to be measured with this code). Also open: a public `cutoff` over a list of times (the loop over `cutoff` is the supported form today) and dashed cut-off lines in `evolution_figure`.
 - **tidy-5 (planned, start when asked):** (0) a trajectory contract: builders per kind of motion out of `compile.py`, accessors so `nominal.py` and `bplane.py` stop reading chain internals, a declared parameter slice; (1) remove the star imports and unused names from `scenario.py`, `model.py`, `schedule.py` (behind the deprecation shim); (2) split `spec.py` (constructors, lowering, study methods); (3) decide on retiring `gogo.settings` as the engine's input; (4) run mypy and ruff, fix the type holes and the long lines; (5) a current-state summary at the top of this file. No change of behaviour; the tests are the guard.
 - **Test time (measured 2026-11-19):** the persistent compile cache (`gogo.enable_cache()`, on in `tests/conftest.py`) takes the suite from about 80 CPU-min to 47 (first run) and 16 (warm run, about 11 min wall on two streams). `test_flyby.py` and `test_core_flyby.py` use about 4 GB each: run them one after the other. Not done: a fast tier (`-m "not slow"`), shared scenario sizes, padded tables.
+
+## DBE-P migration (design/dbep-migration.md)
+
+Decided 2026-11-27 (supersedes "no external physics backend" in *Decisions taken*): gogo consumes dynamics through DBE-P, the protocol of
+the `dbep` package. The order is analytic back-ends first, so that the consumer layer is tested against the same maths as the golden
+record (parity to rounding), then proximity operations through didi's integrated small body, where differences of ephemeris and time
+scale are expected and measured. The analytic back-ends live in gogo for now; the flyby back-end rotates its ecliptic states to ICRF
+internally, so gogo's interface keeps `axes="ecliptic"` and DBE-P keeps ICRF only. Steps, acceptance and risks: `design/dbep-migration.md`.
