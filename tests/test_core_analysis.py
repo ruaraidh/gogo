@@ -34,7 +34,7 @@ def test_the_analyses_match_the_legacy_record(name, analysis):
     want = {k: v for k, v in np.load(cases.__file__.replace("cases.py", f"data/{name}.npz")).items() if k.split(".")[0] == analysis}
     got = outputs.record(outputs.CoreEngine(), cases.CASES[name](), (analysis,))
     got = {k: v for k, v in got.items() if k.split(".")[0] == analysis}
-    bad = compare.compare(got, want, cases.RTOL[cases.FAMILY[name]])
+    bad = compare.compare(got, want, cases.RTOL[cases.FAMILY[name]], cases.KEY_RTOL.get(name))
     assert not bad, f"{name}/{analysis}: " + ", ".join(f"{k} {e:.2e}" for k, e in bad)
 
 

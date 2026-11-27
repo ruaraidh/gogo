@@ -173,6 +173,13 @@ FAMILY = {n: "numeric" if n.startswith("proximity") else "flyby" if n == "flyby"
 # 1e-9: the core with 25 more iterations differs from the record by 1.2e-9 and from its own 12-iteration result by 6e-10.
 RTOL = {"closed": 1e-9, "numeric": 1e-6, "flyby": 1e-8}
 
+# Per-key tolerances of single cases, each with its reason (they replace the family's and compare's defaults for that key only).
+# "formation": dropping the first link pass leaves the problem nearly unobservable (the next element of dropout.single jumps from 0.189
+# to 13.4), so rounding is amplified and that row depends on the machine, not only on the code: with the same code and JAX 0.12.1,
+# dropout.single[0] differed by 2.7e-6 between the legacy record and one machine, and by 1.5e-6 between the re-record (2026-11-27) and a
+# GitHub runner, while another runner matched. dropout.marginal is computed from those sigmas (1.2e-9 to 1.7e-9 seen).
+KEY_RTOL = {"formation": {"dropout.single": 1e-5, "dropout.marginal": 1e-8}}
+
 # analyses recorded besides the evolution (keys of `outputs.ANALYSES`)
 EXTRAS = {
     "cruise": ("dropout", "noise_scaling"), "kepler": ("dropout", "noise_scaling"), "cruise_events": ("dropout",),
