@@ -1,0 +1,71 @@
+# gogo on GitHub: the test matrix and the docs build of .gitlab-ci.yml (which GitHub does not run).
+#   tests  one job per test file (one process per file avoids a crash seen inside JAX/XLA when all tests share one process; the tests
+#          import helpers from each other, hence PYTHONPATH=.:tests). The list of files is read from tests/, so unlike the GitLab matrix
+#          a new test file needs no edit here.
+#   docs   mkdocs build --strict.
+# Not ported: the GitLab Pages deployment (GitHub Pages on a private repository needs a paid plan).
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:                       # a new push to a branch cancels the run still going on it
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAX_PLATFORMS: cpu
+  MPLBACKEND: Agg
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      files: ${{ steps.ls.outputs.files }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ls
+        run: echo "files=$(ls tests/test_*.py | xargs -n1 basename | sed 's/\.py$//' | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        file: ${{ fromJSON(needs.list.outputs.files) }}
+    name: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: JAX compilation cache (tests/conftest.py writes it to .jax_cache; it saves about a third of a file's time)
+        uses: actions/cache@v4
+        with:
+          path: .jax_cache
+          key: jax-${{ matrix.file }}-${{ hashFiles('pyproject.toml') }}-${{ github.sha }}
+          restore-keys: jax-${{ matrix.file }}-${{ hashFiles('pyproject.toml') }}-
+      - run: python -m pip install -e ".[test,plots]"
+      - run: python -c "import jax; print('jax', jax.__version__, jax.devices())"
+      - run: python -m pytest -q -p no:cacheprovider "tests/${{ matrix.file }}.py"
+        env:
+          PYTHONPATH: .:tests
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      - run: python -m pip install -r requirements-docs.txt
+      - run: python -m mkdocs build --strict -d public
