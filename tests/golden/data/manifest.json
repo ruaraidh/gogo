@@ -191,10 +191,12 @@
    "seconds": 55.2
   },
   "formation": {
+   "engine": "core",
    "extras": [
     "dropout"
    ],
    "family": "closed",
+   "jax": "0.12.1",
    "keys": {
     "dropout.baseline": [
      5
@@ -241,7 +243,10 @@
      12
     ]
    },
-   "seconds": 29.9
+   "note": "re-recorded 2026-11-27: dropout.single[0] (first link pass dropped, nearly unobservable) drifted 2.7e-6 relative from the legacy record; all other values within 1e-9",
+   "numpy": "2.5.5",
+   "scipy": "1.18.1",
+   "seconds": 10.3
   },
   "geo": {
    "extras": [
