@@ -101,6 +101,9 @@ def test_sensitivity_to_the_epoch_state_equals_finite_differences_of_an_independ
     h = np.array([10.0, 10.0, 10.0, 1e-5, 1e-5, 1e-5])
     fd = np.stack([(f(x0 + h[j] * np.eye(6)[j]) - f(x0 - h[j] * np.eye(6)[j])) / (2 * h[j]) for j in range(6)], axis=1)
     x, Psi = traj.x_and_psi(t)
+    from gogo.core.compile import reported_rotation
+    M6 = np.kron(np.eye(2), reported_rotation(scn))       # the independent integration is in ecliptic axes; the model computes in ICRF (G1b)
+    x, Psi = M6 @ np.asarray(x), M6 @ np.asarray(Psi)
     assert vec_err(x, f(x0)) < 1e-9
     assert col_err(Psi, fd) < 1e-6
 

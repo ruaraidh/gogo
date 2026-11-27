@@ -87,6 +87,11 @@ def test_the_sensitivity_to_a_velocity_change_equals_finite_differences_of_an_in
     h = 1e-6
     fd = np.stack([(flow(dv0 + h * e) - flow(dv0 - h * e)) / (2 * h) for e in np.eye(3)], axis=1)
     x, Psi = traj.x_and_psi(t)
+    from gogo.core.compile import reported_rotation
+    M = reported_rotation(scn)
+    if M is not None:                                     # the independent integration is in ecliptic axes; the model computes in ICRF (G1b)
+        M6 = np.kron(np.eye(2), M)
+        x, Psi = M6 @ np.asarray(x), M6 @ np.asarray(Psi)
     assert np.max(np.abs(np.asarray(x) - flow(dv0))) / np.max(np.abs(flow(dv0))) < 1e-9
     assert np.max(np.abs(np.asarray(Psi)[:, j0:j0 + 3] - fd)) / np.max(np.abs(fd)) < 1e-6
     assert np.allclose(np.asarray(traj.x_and_psi(0.5 * t_m)[1])[:, j0:j0 + 3], 0.0)    # a later manoeuvre does not touch the earlier state
