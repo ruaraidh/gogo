@@ -14,3 +14,14 @@ from .units import Duration, days, hours, minutes, seconds
 
 __all__ = ["AccelNoise", "Arc", "Cruise", "Earth", "Event", "Flyby", "Impulse", "Kepler", "Latency", "Pass", "Patch", "Planetocentric", "Prior", "Proximity", "Scenario", "SmallBody",
            "Srp", "Station", "Trajectory", "from_legacy", "enable_cache", "Duration", "days", "hours", "minutes", "seconds"]
+
+
+# DBE-P (design/dbep-migration.md): the core takes the motion of its arcs from back-ends made by a registered factory, so that it imports
+# `dbep` only. gogo's own analytic segments are the back-ends until didi takes the numerical ones (step G2).
+def _register_backends():
+    from .backends import SegmentBackend
+    from .core import backend
+    backend.register(lambda segment: SegmentBackend(segment, "NATIVE"))     # the arc's own centre and axes: the chain works in them (step G1a)
+
+
+_register_backends()

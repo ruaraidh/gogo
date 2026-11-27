@@ -69,7 +69,7 @@ class Model:
     def with_nominal(self, p_nom) -> "Model":
         """The same model with other nominal parameters (to differentiate the knowledge with respect to them)."""
         t = self.trajectory
-        return Model(Trajectory(p_nom, t.scale, t.t_imp, t.chains, t.caches), self.geometry, self.registry, self.bias_base, self.bias_dim)
+        return Model(Trajectory(p_nom, t.scale, t.t_imp, t.chains, t.caches, t.t_epoch), self.geometry, self.registry, self.bias_base, self.bias_dim)
 
     @property
     def p_nom(self):

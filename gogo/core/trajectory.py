@@ -26,7 +26,7 @@ import jax
 import jax.numpy as jnp
 from jax import tree_util
 
-from . import numeric
+from . import backend, numeric
 from .dynamics import kepler_j2_propagate, kepler_propagate, planet_state
 
 
@@ -150,8 +150,9 @@ class Trajectory:
 
     A pytree: the arrays are the leaves, the chains are static. It can be passed through `jit` and `vmap`."""
 
-    def __init__(self, p_nom, scale, t_imp, chains, caches=()):
+    def __init__(self, p_nom, scale, t_imp, chains, caches=(), t_epoch: float = 0.0):
         self.p_nom, self.scale = jnp.asarray(p_nom, float), jnp.asarray(scale, float)
+        self.t_epoch = float(t_epoch)                     # TDB s past J2000 of t = 0 (the scenario start): the back-ends' time scale
         self.t_imp = jnp.asarray(t_imp, float).reshape(-1)
         self.chains = tuple(chains)
         self.caches = tuple(caches)                       # cached numeric arcs (`core.numeric.Trajectory`), arrays
@@ -175,11 +176,11 @@ class Trajectory:
                 raise ValueError("a chain needs one segment more than it has boundaries")
 
     def tree_flatten(self):
-        return (self.p_nom, self.scale, self.t_imp, self.caches), (self.chains,)
+        return (self.p_nom, self.scale, self.t_imp, self.caches), (self.chains, self.t_epoch)
 
     @classmethod
     def tree_unflatten(cls, aux, children):
-        return cls(*children[:3], aux[0], children[3])
+        return cls(*children[:3], aux[0], children[3], aux[1])
 
     @property
     def n(self) -> int:
@@ -199,7 +200,7 @@ class Trajectory:
         segs = ch.arc_segments()
         for a, (j0, k) in enumerate(ch.boundary_list()):
             tk = self.t_imp[k]
-            x, Phi = transition(segs[a], x, tk - tp)
+            x, Phi = backend.arc_transition(segs[a], x, self.t_epoch + tp, tk - tp)
             psi = Phi @ psi
             if segs[a + 1] is not segs[a]:                                         # change of frame (a patch)
                 x = x + _offset(segs[a], tk) - _offset(segs[a + 1], tk)
@@ -223,12 +224,11 @@ class Trajectory:
         ids = jnp.asarray([next(j for j, d in enumerate(distinct) if d is sg) for sg in segs], jnp.int32)
         return jax.lax.switch(ids[i], [lambda sg=sg: fn(sg) for sg in distinct])
 
-    @staticmethod
-    def _chain_at(ch, arc, t):
+    def _chain_at(self, ch, arc, t):
         ta, xa, pa = arc
         i = jnp.sum(t >= ta[1:]).astype(jnp.int32)               # the arc that contains t
-        x, Phi = Trajectory._switch(ch, i, lambda sg: transition(sg, xa[i], t - ta[i]))
-        x = x + Trajectory._switch(ch, i, lambda sg: _offset(sg, t))
+        x, Phi = Trajectory._switch(ch, i, lambda sg: backend.arc_transition(sg, xa[i], self.t_epoch + ta[i], t - ta[i]))
+        x = x + self._switch(ch, i, lambda sg: _offset(sg, t))
         return x, Phi @ pa[i]
 
     def arcs(self, p=None):

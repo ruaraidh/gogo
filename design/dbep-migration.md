@@ -83,6 +83,15 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   with dbep's default tolerances; the step equals the chain's `transition` to 1e-12; the flyby arc converted to the Sun equals gogo's own
   heliocentric state rotated to ICRF to 1e-6 km at 1e8 km, and passes the Jacobian check with steps chosen for its conditioning (in the test);
   refusals. Needs dbep 0.6.2. The core does not use the back-ends yet (G1).
+- **G1a (2026-11-27).** The chain takes the motion of its arcs from DBE-P back-ends: `gogo/core/backend.py` (imports `dbep` only) holds a
+  factory that `gogo/__init__.py` registers (`gogo.backends.SegmentBackend`), checks every back-end with `dbep.check` (level 2, dense, `dv` in
+  ICRF) when it is first used, and gives `Trajectory` the arc transitions (`arc_transition`: the step's state and `J["z"]`) at TDB seconds
+  past J2000 (`Trajectory.t_epoch`, the scenario start; UTC taken as TDB until G3). Impulses and frame offsets at patches are still the
+  chain's own boundary rules. Measured before the change: computing every DBE-P block where only `J["z"]` is used costs nothing under jit
+  (warm evolution 0.8 to 1.0 times, identical numbers). `tests/test_dbep_consumer.py`: the chain asks the registered back-ends, a back-end
+  with an RTN impulse is refused, and observation Jacobians equal finite differences of the whole pipeline (Kepler, impulses, flyby; a 0.1 %
+  error in the transition matrices is caught). Next (G1b): the patches through `dbep.Converted` with `GogoEphemeris`, the epoch rule for
+  manoeuvre times, the registry bound to descriptor names.
 
 ## Acceptance for every step
 

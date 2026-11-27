@@ -24,6 +24,7 @@ import jax.numpy as jnp
 from .. import reference as ref
 from . import observables as O
 from .dynamics import ecliptic_from_equatorial, geo_iterations, kepler_iterations
+from ..epoch import seconds_past_j2000
 from ..model import _earth_orbit, _prior_factor, initial_state
 from ..settings import DAY, Scenario, body_scenario
 from .params import STATE_LABELS, Param, Registry
@@ -325,7 +326,7 @@ class Patches:
     def _check_hyperbolic(self, scn, reg, chain, t_all, after):
         """The nominal state at every entry patch must be hyperbolic about its planet (otherwise the patch epoch or the state is wrong)."""
         import jax.numpy as jnp
-        traj = Trajectory(reg.p_nom, reg.scale, t_all, [chain], ())
+        traj = Trajectory(reg.p_nom, reg.scale, t_all, [chain], (), seconds_past_j2000(scn.start_epoch))
         for m, (name, t, into) in enumerate(zip(self.names, self.times, self.into)):
             if not into:
                 continue
@@ -354,7 +355,7 @@ def compile_trajectory(scn: Scenario) -> Compiled:
     _refuse(scn)
     reg = Registry()
     chains, t_imp, caches = _bodies(scn, reg)
-    return Compiled(Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches), reg)
+    return Compiled(Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch)), reg)
 
 
 def compile_model(scn: Scenario, events=None, bodies=None):
@@ -385,5 +386,5 @@ def compile_model(scn: Scenario, events=None, bodies=None):
                     eps=np.radians(scn.earth.obliquity_deg) if heliocentric else 0.0,
                     kind="kepler" if heliocentric else dyn,
                     planet=next((sg.planet for sg in (chains[0].segments or ()) if isinstance(sg, Planetocentric)), None))
-    traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches)
+    traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch))
     return Model(traj, geom, reg, bias_base, bias_dim), sources

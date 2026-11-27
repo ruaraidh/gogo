@@ -52,6 +52,12 @@ def days_between(start, end) -> float:
     return (parse_epoch(end) - parse_epoch(start)).total_seconds() / 86400.0
 
 
+def seconds_past_j2000(epoch) -> float:
+    """Seconds of `epoch` past J2000 (JD 2451545.0), the time of the DBE-P back-ends. gogo takes UTC as TDB (see the module docstring), so this is
+    UTC seconds past J2000 until the time scales are separated (design/dbep-migration.md, step G3)."""
+    return (julian_date(epoch) - J2000_JD) * 86400.0
+
+
 def julian_date(epoch) -> float:
     """Julian date of an epoch (UTC)."""
     dt = parse_epoch(epoch)
