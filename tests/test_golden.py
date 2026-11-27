@@ -50,6 +50,9 @@ def test_comparison_is_scale_free_and_catches_differences():
     assert compare.error("a.sigma", np.zeros(3), np.zeros(3)) == 0.0
     assert compare.error("a.sigma", np.zeros(2), np.zeros(3)) == np.inf
     assert compare.compare({"a": np.ones(2)}, {"a": np.ones(2), "b": np.ones(2)}, 1e-9) == [("b", np.inf)]
+    # a per-key tolerance loosens only the key it names
+    got, want = {"a": np.array([1.0 + 1e-7]), "b": np.array([1.0 + 1e-7])}, {"a": np.ones(1), "b": np.ones(1)}
+    assert [k for k, _ in compare.compare(got, want, 1e-9, {"a": 1e-6})] == ["b"]
 
 
 @pytest.mark.parametrize("name", list(cases.CASES))
@@ -60,5 +63,5 @@ def test_case_matches_the_record(name):
     except NotImplementedError as e:
         pytest.skip(str(e))
     rtol = cases.RTOL[cases.FAMILY[name]] * HARDWARE_MARGIN
-    bad = compare.compare(got, want, rtol)
+    bad = compare.compare(got, want, rtol, cases.KEY_RTOL.get(name))
     assert not bad, f"{name} ({ENGINE}): " + ", ".join(f"{k} {e:.2e}" for k, e in bad) + f" (tolerance {rtol:g})"

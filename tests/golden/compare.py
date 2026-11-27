@@ -33,8 +33,9 @@ def error(key, got, want):
     return float(np.max(np.abs(got - want) / np.maximum(scale, 1e-300)))
 
 
-def compare(got, want, rtol):
-    """List of (key, error) for every recorded quantity that differs by more than `rtol` (empty list: equal) or is missing."""
+def compare(got, want, rtol, key_rtol=None):
+    """List of (key, error) for every recorded quantity that differs by more than `rtol` (empty list: equal) or is missing. `key_rtol`
+    {key: tolerance} replaces the tolerance of the named keys (a case's `cases.KEY_RTOL`, each with its reason)."""
     bad = []
     for k in sorted(set(want) | set(got)):
         if k not in got or k not in want:
@@ -42,6 +43,7 @@ def compare(got, want, rtol):
             continue
         e = error(k, got[k], want[k])
         tol = max(rtol, SIGMA_RTOL) if any(x in k for x in SIGMA_KEYS) else max(rtol, COST_RTOL) if k.endswith("rank_cost") else rtol
+        tol = (key_rtol or {}).get(k, tol)
         if not e <= tol:
             bad.append((k, e))
     return bad
