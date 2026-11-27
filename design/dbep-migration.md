@@ -74,6 +74,16 @@ analysed parameters through section 12 rule 7, process noise through slice roles
 `J["p"]` for the estimated orientation parameters, combined with the state sensitivities as in the spec. Which package provides the
 orientation model is an open DBE-P question (didi already has IAU models with the Moon's periodic terms).
 
+## Progress
+
+- **G0 done (2026-11-27).** `gogo/backends/analytic.py`: `SegmentBackend` (any segment with `propagate(x, dt)`: cruise, Kepler, KeplerJ2,
+  Planetocentric; impulse `dv` at the start; `gm:<CENTRE>` differentiated on request; exact dense output; level 2), `GogoEphemeris` (gogo's planet
+  elements as a DBE-P ephemeris, ecliptic rotated to ICRF, the Sun taken as the SSB) and `analytic_backend` (native, or `dbep.Converted` for another
+  centre). `tests/test_backends.py`, 18 tests: the full conformance suite (meta, Jacobians, dense, chaining) on every segment type at a 2030 epoch
+  with dbep's default tolerances; the step equals the chain's `transition` to 1e-12; the flyby arc converted to the Sun equals gogo's own
+  heliocentric state rotated to ICRF to 1e-6 km at 1e8 km, and passes the Jacobian check with steps chosen for its conditioning (in the test);
+  refusals. Needs dbep 0.6.2. The core does not use the back-ends yet (G1).
+
 ## Acceptance for every step
 
 - the golden tests agree to the tolerance written in the step note (G0 and G1: the existing family tolerances);
