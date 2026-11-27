@@ -17,7 +17,7 @@ def epoch_for_first_transit(sc: SpacecraftSettings, station: StationSettings, ho
     The spacecraft is taken at its geocentric right ascension at the start of the day (exact for 'cruise', a good start for 'kepler')."""
     from . import epoch as E
     from types import SimpleNamespace
-    ra = right_ascension_deg(SimpleNamespace(earth=EarthSettings(), start_epoch=date, small_body=None), sc)
+    ra = right_ascension_deg(SimpleNamespace(earth=EarthSettings(), start_epoch=date, small_body=None, proximity=False), sc)
     target = (ra - station.lon_deg - np.degrees(ref.OMEGA_EARTH) * hours * HOUR) % 360.0      # GMST needed at the epoch [deg]
     day0 = E.format_epoch(E.parse_epoch(date).replace(hour=0, minute=0, second=0, microsecond=0))
     frac = ((target - E.gmst_deg(day0)) % 360.0) / E.SIDEREAL_RATE_DEG_PER_DAY               # fraction of the day after 00:00 UTC
