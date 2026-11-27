@@ -23,6 +23,19 @@ def sample_times(src, windows, event_epochs, t_end: float, grid_hours: float):
     return _sample(wins, t_end, grid_hours * 3600.0, ev_t)
 
 
+def reported(model, P, x):
+    """Covariances (..., 6 N, 6 N) and states (..., 6 N) in the axes results are reported in. A heliocentric model in ICRF axes (step G1b) reports
+    in heliocentric ecliptic axes, as before the move; other models report in their own axes."""
+    g = model.geometry
+    if g.kind != "kepler" or g.axes != "icrf":
+        return P, x
+    import numpy as np
+    from .dynamics import ecliptic_from_equatorial
+    M = np.asarray(ecliptic_from_equatorial(g.eps))                         # r_ecl = M r_icrf
+    B = np.kron(np.eye(np.shape(x)[-1] // 3), M)
+    return B @ np.asarray(P) @ B.T, np.asarray(x) @ B.T
+
+
 def evolution(scn, grid_hours: float = 2.0, label: str = "", covariance: bool = False):
     """`gogo.scenario.Evolution` computed by the core: the same container as the legacy engine, the same sampling (grid, pass edges,
     events) plus the arrival times of delayed data."""
@@ -33,7 +46,8 @@ def evolution(scn, grid_hours: float = 2.0, label: str = "", covariance: bool = 
     k = _evolution(model, src, sample_times(src, wins, ev_t, scn.t_end, grid_hours))
     out = Evolution(k.t, k.sigma_los, k.sigma_sky, wins, label, ev_t, k.sigma_rtn)
     if covariance:
-        out.P, out.x_nom, out.mu, out.names = k.P, k.x_nom, model_mu(scn), scn.body_names
+        out.P, out.x_nom = reported(model, k.P, k.x_nom)
+        out.mu, out.names = model_mu(scn), scn.body_names
     return out
 
 
@@ -67,6 +81,7 @@ def evolutions(scn, grid_hours: float = 2.0, cuts=(), labels=None, covariance: b
         label = "" if labels is None else labels[k]
         o = Evolution(k_.t, k_.sigma_los, k_.sigma_sky, w, label, e, k_.sigma_rtn)
         if covariance:
-            o.P, o.x_nom, o.mu, o.names = k_.P, k_.x_nom, model_mu(scn), scn.body_names
+            o.P, o.x_nom = reported(model, k_.P, k_.x_nom)
+            o.mu, o.names = model_mu(scn), scn.body_names
         out.append(o)
     return out

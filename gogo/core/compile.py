@@ -40,8 +40,31 @@ def _refuse(scn: Scenario):
     """Nothing is refused any more: every feature of the settings compiles (the flyby since phase 5; the settings reject what cannot combine)."""
 
 
+def model_axes(scn: Scenario) -> str:
+    """Axes of the model's states. 'icrf' (gogo's J2000 mean equator, declared as ICRF, design/dbep-migration.md decision 3) for every scenario
+    except proximity operations around a small body, which stay in heliocentric 'ecliptic' axes until they move as well (step G1b, stage 2).
+    Heliocentric Kepler and flyby scenarios used ecliptic axes before step G1b; their results are reported in ecliptic axes as before."""
+    return "ecliptic" if scn.small_body is not None else "icrf"
+
+
+def icrf_from_ecliptic(scn: Scenario) -> np.ndarray:
+    """(3, 3) rotation r_icrf = R r_ecl with the scenario's obliquity."""
+    return np.asarray(ecliptic_from_equatorial(np.radians(scn.earth.obliquity_deg))).T
+
+
+def _rotate_state(R, x0, factor):
+    """State and prior factor rotated by R (3 x 3) in position and velocity. An isotropic diagonal factor (the same sigma on the three axes of
+    position and of velocity) describes the same covariance in any axes and stays a vector."""
+    R6 = np.kron(np.eye(2), R)
+    x = R6 @ np.asarray(x0, float)
+    f = np.asarray(factor, float)
+    if f.ndim == 1 and np.allclose(f[:3], f[0]) and np.allclose(f[3:], f[3]):
+        return x, f
+    return x, R6 @ (np.diag(f) if f.ndim == 1 else f)
+
+
 def _body(bs: Scenario):
-    """(segment, nominal state, prior factor, mu) of the single body of the single-body scenario `bs`."""
+    """(segment, nominal state, prior factor, mu) of the single body of the single-body scenario `bs`, in `model_axes(bs)`."""
     sp = bs.spacecraft[0]
     t_max = bs.t_end + 3 * DAY
     if sp.j2 and sp.dynamics != "geo":
@@ -58,8 +81,11 @@ def _body(bs: Scenario):
         earth = _earth_orbit(bs)
         M = ref.ecliptic_from_equatorial(np.radians(bs.earth.obliquity_deg))
         re, ve = earth.state(np.array([0.0]))
-        x0 = np.concatenate([re[0] + M @ r_geo[:3], ve[0] + M @ r_geo[3:]])
-        return Kepler(ref.MU_SUN, kepler_iterations(t_max)), x0, _prior_factor(sp, x0, ref.MU_SUN), ref.MU_SUN
+        x0 = np.concatenate([re[0] + M @ r_geo[:3], ve[0] + M @ r_geo[3:]])                      # heliocentric ecliptic
+        factor = _prior_factor(sp, x0, ref.MU_SUN)
+        if model_axes(bs) == "icrf":
+            x0, factor = _rotate_state(icrf_from_ecliptic(bs), x0, factor)
+        return Kepler(ref.MU_SUN, kepler_iterations(t_max)), x0, factor, ref.MU_SUN
     raise ValueError(f"unknown dynamics {sp.dynamics!r}")
 
 
@@ -74,12 +100,17 @@ def _states(scn: Scenario, reg: Registry):
 
 
 def _frame_rotation(scn: Scenario):
-    """Rotations (equatorial -> model axes, ecliptic -> model axes) of the manoeuvre frames: the model axes are ecliptic for heliocentric
-    dynamics ('kepler'), equatorial otherwise."""
+    """Rotations (equatorial -> model axes, ecliptic -> model axes) of the manoeuvre frames (`model_axes`)."""
     M = np.asarray(ecliptic_from_equatorial(np.radians(scn.earth.obliquity_deg)))       # equatorial -> ecliptic
-    if scn.spacecraft[0].dynamics in ("kepler", "proximity"):                              # heliocentric ecliptic axes
+    if model_axes(scn) == "ecliptic":
         return M, np.eye(3)
     return np.eye(3), M.T
+
+
+def _axes_rotation(scn: Scenario) -> tuple:
+    """The rotation (row-major, 9 floats) from the ecliptic axes of gogo's planet model to the model axes, for `Planetocentric.axes`."""
+    R = icrf_from_ecliptic(scn) if model_axes(scn) == "icrf" else np.eye(3)
+    return tuple(float(x) for x in R.ravel())
 
 
 def _symmetric_root(K):
@@ -253,13 +284,15 @@ def _flyby(scn: Scenario, reg: Registry):
     d = fb.design(scn)
     sp = scn.spacecraft[0]
     n_it = max(kepler_iterations(scn.t_end + 3 * DAY), 12)
-    factor = _prior_factor(sp, d.p0, ref.MU_SUN)
-    sl = reg.add(Param(f"{sp.name}.state", d.p0, factor, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
+    factor = _prior_factor(sp, d.p0, ref.MU_SUN)                                            # the design is heliocentric ecliptic
+    p0, factor = _rotate_state(icrf_from_ecliptic(scn), d.p0, factor)
+    sl = reg.add(Param(f"{sp.name}.state", p0, factor, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
     chains, t_imp = _impulses(scn, reg, [Chain(None, sl.start)])
     imp, t_imp = chains[0].impulses, np.asarray(t_imp, float)
     po = d.planet
     seg_h = Kepler(ref.MU_SUN, n_it)
-    seg_p = Planetocentric(d.mu_planet, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)))
+    seg_p = Planetocentric(d.mu_planet, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
+                           _axes_rotation(scn))
     items = [(t_imp[k], 1, j0, k) for j0, k in imp]
     t_all = list(t_imp) + [d.t_in, d.t_out]
     items += [(d.t_in, 0, None, len(t_imp)), (d.t_out, 2, None, len(t_imp) + 1)]
@@ -303,7 +336,8 @@ class Patches:
         for planet, lam0, into in zip(self.planets, self.lam0_deg, self.into):
             if into:
                 po, mu_p, _, _ = fb.planet_orbit(scn, planet, lam0)
-                after.append(Planetocentric(mu_p, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu))))
+                after.append(Planetocentric(mu_p, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
+                                            _axes_rotation(scn)))
             else:
                 after.append(seg_h)
         items = [(t_imp[k], 1, j0, k) for j0, k in imp]
@@ -384,7 +418,7 @@ def compile_model(scn: Scenario, events=None, bodies=None):
                     [s.radius_km for s in scn.stations],
                     earth=[earth.a, earth.e, earth.varpi, earth.lam0, ref.MU_SUN] if heliocentric else None,
                     eps=np.radians(scn.earth.obliquity_deg) if heliocentric else 0.0,
-                    kind="kepler" if heliocentric else dyn,
+                    kind="kepler" if heliocentric else dyn, axes=model_axes(scn),
                     planet=next((sg.planet for sg in (chains[0].segments or ()) if isinstance(sg, Planetocentric)), None))
     traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch))
     return Model(traj, geom, reg, bias_base, bias_dim), sources

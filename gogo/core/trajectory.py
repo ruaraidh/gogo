@@ -66,12 +66,14 @@ class KeplerJ2:
 @dataclass(frozen=True)
 class Planetocentric:
     """The planetocentric arc of a patched-conic flyby: hyperbolic two-body motion about the planet (`mu` [km^3/s^2]), the state in
-    planet-centred ecliptic axes. `planet` is the Kepler orbit of the planet, (a, e, inc, node, varpi, lam0, mu_sun) as a tuple, so that
-    `offset(t)`, the heliocentric state of the planet, turns the planetocentric state into the heliocentric one. The planet does not depend
-    on the parameters (nominal ephemeris), so the offset changes no sensitivity."""
+    planet-centred model axes. `planet` is the Kepler orbit of the planet, (a, e, inc, node, varpi, lam0, mu_sun) as a tuple, in ecliptic axes;
+    `axes` (row-major 3 x 3, empty: identity) rotates it into the model axes (ICRF since step G1b), so that `offset(t)`, the heliocentric state
+    of the planet, turns the planetocentric state into the heliocentric one. The planet does not depend on the parameters (nominal ephemeris),
+    so the offset changes no sensitivity."""
     mu: float
     n_iter: int
     planet: tuple
+    axes: tuple = ()
 
     def propagate(self, x, dt):
         r, v = kepler_propagate(x[:3], x[3:], dt, self.mu, self.n_iter, True)
@@ -79,6 +81,9 @@ class Planetocentric:
 
     def offset(self, t):
         r, v = planet_state(t, jnp.asarray(self.planet, float))
+        if self.axes:
+            R = jnp.asarray(self.axes, float).reshape(3, 3)
+            r, v = R @ r, R @ v
         return jnp.concatenate([r, v])
 
 
