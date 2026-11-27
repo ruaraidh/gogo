@@ -84,6 +84,7 @@ tests:
           - test_rtn
           - test_scenario
           - test_visibility
+          - test_backends
   variables:
     JAX_COMPILATION_CACHE_DIR: "$CI_PROJECT_DIR/.cache/jax"
     JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.2"
