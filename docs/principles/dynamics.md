@@ -23,6 +23,12 @@ check.
 | `Kepler(central="earth", j2=True)` | geocentric equatorial | two-body plus the secular drift of the Earth's J2 | as `geo` |
 | `Flyby` (or `Patch`es) | heliocentric ecliptic | heliocentric arc, planetocentric hyperbola between two fixed patch epochs, heliocentric arc | as `kepler`; the flyby planet on its own Kepler orbit |
 
+The frame column is the frame of the parameters and of the results. Inside the engine, heliocentric and flyby arcs are integrated in ICRF axes
+(gogo's J2000 mean equator): the chain rotates the epoch state and the manoeuvres from ecliptic axes once, and results are rotated back. Every arc
+reaches the engine as a DBE-P back-end (`gogo/backends/`), and a planetocentric arc is requested heliocentric through `dbep.Converted`
+([design/dbep-migration.md](https://github.com/ruaraidh/gogo/blob/main/design/dbep-migration.md), step G1b). Proximity scenarios stay in
+heliocentric ecliptic axes for now.
+
 **Universal-variable Kepler propagation.** The Kepler arc uses universal variables with Stumpff functions and a
 **fixed number of Newton iterations** (8 up to 20 days of arc, more for longer; 16/24/32 for `geo` arcs up to
 3/8/longer days since a multi-revolution arc needs more). A static iteration count keeps the function a pure array

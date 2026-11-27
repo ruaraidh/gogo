@@ -51,9 +51,10 @@ class GogoEphemeris:
 
     id = "gogo-kepler-planets"
 
-    def __init__(self, planets: dict, t_ref: float = 0.0):
+    def __init__(self, planets: dict, t_ref: float = 0.0, rotation=None):
         self.planets = {k.upper(): tuple(float(x) for x in v) for k, v in planets.items()}
         self.t_ref = float(t_ref)
+        self._M = _ICRF_FROM_ECLIPTIC if rotation is None else np.asarray(rotation, float).reshape(3, 3)      # r_icrf = M r_ecl
 
     def state(self, body: str, t):
         if body in ("SUN", "SSB"):
@@ -61,7 +62,7 @@ class GogoEphemeris:
         if body not in self.planets:
             raise KeyError(body)
         r, v = planet_state(t - self.t_ref, jnp.asarray(self.planets[body]))
-        M = jnp.asarray(_ICRF_FROM_ECLIPTIC)
+        M = jnp.asarray(self._M)
         return jnp.concatenate([M @ r, M @ v])
 
 
@@ -146,3 +147,18 @@ def analytic_backend(segment, centre: str, *, state: dbep.StateRequest | None = 
     if ephemeris is None:
         raise dbep.DBEPUnsupported(f"a centre other than {native.centre!r} is requested and no ephemeris is given")
     return dbep.Converted(native, state, ephemeris)
+
+
+_SUN = dbep.StateRequest((dbep.SliceRequest("r", centre="SUN", axes="ICRF", unit="km"), dbep.SliceRequest("v", centre="SUN", axes="ICRF", unit="km/s")))
+
+
+def chain_backend(segment):
+    """The back-end the core's chain uses for a segment (registered in `gogo/__init__.py`; design/dbep-migration.md step G1b). A planetocentric
+    arc is requested heliocentric: `dbep.Converted` over its planet-centred back-end, with the segment's own planet (elements at its `epoch`,
+    rotated by its `axes`), so every arc of a chain shares one state (heliocentric, ICRF) and the patches need no frame arithmetic in gogo. The
+    other segments are used in their native coordinates."""
+    from ..core.trajectory import Planetocentric
+    if not isinstance(segment, Planetocentric):
+        return SegmentBackend(segment, "NATIVE")
+    eph = GogoEphemeris({"PLANET": segment.planet}, segment.epoch, segment.axes if segment.axes else None)
+    return dbep.Converted(SegmentBackend(segment, "PLANET"), _SUN, eph)

@@ -293,7 +293,7 @@ def _flyby(scn: Scenario, reg: Registry):
     po = d.planet
     seg_h = Kepler(ref.MU_SUN, n_it)
     seg_p = Planetocentric(d.mu_planet, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
-                           _axes_rotation(scn))
+                           _axes_rotation(scn), seconds_past_j2000(scn.start_epoch))
     items = [(t_imp[k], 1, j0, k) for j0, k in imp]
     t_all = list(t_imp) + [d.t_in, d.t_out]
     items += [(d.t_in, 0, None, len(t_imp)), (d.t_out, 2, None, len(t_imp) + 1)]
@@ -338,7 +338,7 @@ class Patches:
             if into:
                 po, mu_p, _, _ = fb.planet_orbit(scn, planet, lam0)
                 after.append(Planetocentric(mu_p, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
-                                            _axes_rotation(scn)))
+                                            _axes_rotation(scn), seconds_past_j2000(scn.start_epoch)))
             else:
                 after.append(seg_h)
         items = [(t_imp[k], 1, j0, k) for j0, k in imp]

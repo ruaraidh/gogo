@@ -19,9 +19,9 @@ __all__ = ["AccelNoise", "Arc", "Cruise", "Earth", "Event", "Flyby", "Impulse", 
 # DBE-P (design/dbep-migration.md): the core takes the motion of its arcs from back-ends made by a registered factory, so that it imports
 # `dbep` only. gogo's own analytic segments are the back-ends until didi takes the numerical ones (step G2).
 def _register_backends():
-    from .backends import SegmentBackend
+    from .backends import chain_backend
     from .core import backend
-    backend.register(lambda segment: SegmentBackend(segment, "NATIVE"))     # the arc's own centre and axes: the chain works in them (step G1a)
+    backend.register(chain_backend)          # heliocentric ICRF for every arc of a chain; planetocentric arcs converted by dbep (step G1b)
 
 
 _register_backends()

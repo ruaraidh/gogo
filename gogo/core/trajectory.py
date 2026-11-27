@@ -74,6 +74,7 @@ class Planetocentric:
     n_iter: int
     planet: tuple
     axes: tuple = ()
+    epoch: float = 0.0        # TDB s past J2000 at which the planet's mean longitude is `lam0` (the scenario start, where `offset(0)` is evaluated)
 
     def propagate(self, x, dt):
         r, v = kepler_propagate(x[:3], x[3:], dt, self.mu, self.n_iter, True)
@@ -212,10 +213,8 @@ class Trajectory:
         segs = ch.arc_segments()
         for a, (j0, k) in enumerate(ch.boundary_list()):
             tk = self.t_imp[k]
-            x, Phi = backend.arc_transition(segs[a], x, self.t_epoch + tp, tk - tp)
+            x, Phi = backend.arc_transition(segs[a], x, self.t_epoch + tp, tk - tp)        # every arc's back-end: heliocentric in and out
             psi = Phi @ psi
-            if segs[a + 1] is not segs[a]:                                         # change of frame (a patch)
-                x = x + _offset(segs[a], tk) - _offset(segs[a + 1], tk)
             if j0 is not None:
                 Rv = jnp.eye(3) if R is None else R
                 x = x.at[3:].add(Rv @ p[j0:j0 + 3])
@@ -241,7 +240,6 @@ class Trajectory:
         ta, xa, pa = arc
         i = jnp.sum(t >= ta[1:]).astype(jnp.int32)               # the arc that contains t
         x, Phi = Trajectory._switch(ch, i, lambda sg: backend.arc_transition(sg, xa[i], self.t_epoch + ta[i], t - ta[i]))
-        x = x + self._switch(ch, i, lambda sg: _offset(sg, t))
         return x, Phi @ pa[i]
 
     def arcs(self, p=None):
