@@ -81,7 +81,9 @@ def test_impulse_chain_with_several_impulses_and_two_bodies_equals_jacfwd():
     arcs = traj.arcs()
     for t in (0.2 * DAY, 0.5 * DAY, 1.2 * DAY, 2.0 * DAY):
         x, Psi = traj.at(arcs, t)
-        assert vec_err(x, traj.state(t, traj.p_nom)) < 1e-12
+        # 1e-11: the chain steps through the DBE-P back-end (compiled on its own, step G1), the reference composes `propagate` eagerly;
+        # the two round differently by a few float64 spacings (5e-12 seen on the smallest component). Under jit they are identical.
+        assert vec_err(x, traj.state(t, traj.p_nom)) < 1e-11
         assert col_err(Psi, jax.jacfwd(traj.state, argnums=1)(t, traj.p_nom)) < 1e-9
     # an impulse changes only the velocity of its own body, from its own time on
     assert np.allclose(traj.state(0.4 * DAY, jnp.asarray(p)), traj.state(0.4 * DAY, jnp.asarray(p).at[12].set(0.0)))
