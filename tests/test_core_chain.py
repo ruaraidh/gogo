@@ -162,10 +162,14 @@ def check_against_oracle(iscn, times, tol=1e-6):
     npar_man = 3                                                                        # the execution error per axis
     S = np.asarray(tr.scale)
     S = np.diag(S) if S.ndim == 1 else S
+    from gogo.core.compile import reported_rotation
+    M = reported_rotation(low)
+    M6 = np.eye(6) if M is None else np.kron(np.eye(2), M)                               # the oracle integrates in ecliptic axes (the model: ICRF)
     for t in times:
         x_o, Psi_o = chain_oracle(low, t, npar_man)
         assert Psi_o.shape[1] == tr.n, (Psi_o.shape, tr.n)
         x, Psi = tr.x_and_psi(t)
+        x, Psi = M6 @ np.asarray(x), M6 @ np.asarray(Psi)
         want, got = Psi_o @ S, np.asarray(Psi) @ S
         assert np.max(np.abs(got - want)) < tol * np.abs(want).max(), (t / DAY, np.max(np.abs(got - want)) / np.abs(want).max())
         assert np.max(np.abs(np.asarray(x) - x_o)) < 1e-4, (t / DAY, np.max(np.abs(np.asarray(x) - x_o)))

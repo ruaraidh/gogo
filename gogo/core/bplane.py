@@ -107,6 +107,7 @@ def _encounter(scn: Scenario, model=None):
     b = np.asarray(_bplane(x, seg.mu, t0, _pole(seg)))
     S = np.asarray(h["S"])
     T, R = (np.asarray(v) for v in fb.bplane_axes(jnp.asarray(S), _pole(seg)))
+    S, T, R = (_to_ecliptic(seg, np.concatenate([v, np.zeros(3)]))[:3] for v in (S, T, R))      # reported in ecliptic axes, as the design
     return SimpleNamespace(t_in=t_in, t_out=t_out, t_peri=float(b[2]), S=S, T=T, R=R, radius_km=fb.PLANETS[ch.planets[m]]["radius_km"])
 
 
@@ -140,7 +141,11 @@ def amplification(scn: Scenario) -> Amplification:
     tr = model.trajectory
     i0 = tr.chains[0].i0
     f = lambda t: tr.x_and_psi(t)[1][:, i0:i0 + 6]
-    phi = np.asarray(f(d.t_out) @ jnp.linalg.inv(f(d.t_in)))
+    phi = np.asarray(f(d.t_out) @ jnp.linalg.inv(f(d.t_in)))                        # in the model axes
+    seg = _flyby_segment(tr)
+    if seg.axes:                                                                     # reported in ecliptic axes (norms and singular values are the same)
+        R6 = np.kron(np.eye(2), np.asarray(seg.axes, float).reshape(3, 3))
+        phi = R6.T @ phi @ R6
     n2 = lambda A: float(np.linalg.norm(A, 2))
     return Amplification(phi, n2(phi[:3, :3]), n2(phi[3:, 3:]), n2(phi[:3, 3:]), np.linalg.svd(phi, compute_uv=False))
 
