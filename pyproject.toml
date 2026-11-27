@@ -1,0 +1,26 @@
+[project]
+name = "gogo"
+version = "0.0.1"
+description = "Fast, differentiable covariance analysis for deep-space orbit determination knowledge"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "jax"]
+
+[project.optional-dependencies]
+test = ["pytest", "mpmath"]
+plots = ["matplotlib"]
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5", "pymdown-extensions"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+filterwarnings = [
+    # the oracle tests still build legacy settings through gogo.scenario; test_spec checks that the warning fires
+    "ignore:gogo.scenario.*is deprecated:DeprecationWarning",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["gogo", "gogo.core"]

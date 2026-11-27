@@ -1,0 +1,313 @@
+"""The trajectory as a chain of segments joined by boundary rules.
+
+A body's trajectory is an ordered list of arcs. Inside an arc the motion is a *segment* (cruise, Kepler, Kepler with secular J2; later
+the hyperbola of a flyby). A body can also be a cached numeric arc relative to another body (proximity operations), alone or handed over
+from a plain chain at an arrival epoch. Between two arcs a *boundary rule* maps the end state
+of one to the start state of the next: here an *impulse* (a velocity change that is itself a parameter); later a *patch* (change of
+central body at a fixed epoch) and a frame change.
+
+Every segment answers one question: from the state `x` at its start, what is the state after `dt`, and how does it depend on `x`
+(the matrix Phi = dx(dt)/dx)? The sensitivity of the state at any time to ALL parameters, Psi = dx(t)/dp, is then built by one generic
+rule, the chain rule written as matrix products:
+
+    Psi_next_arc_start = Phi_segment(x_start, dt) @ Psi_arc_start  (+ unit columns of the impulse parameters)
+
+so segments of different kinds, impulses and (later) patches compose without special cases. The values are computed once for the start
+of every arc (`arcs`, the stored table) and every query at a time t then only propagates from the start of its own arc (`at`).
+
+Times are seconds from the scenario epoch. The parameter vector is the layout of the `Registry` that built the trajectory: the epoch
+state of every body (6 values, body after body), then the impulses, in that registry's order.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import jax
+import jax.numpy as jnp
+from jax import tree_util
+
+from . import numeric
+from .dynamics import kepler_j2_propagate, kepler_propagate, planet_state
+
+
+# ------------------------------------------------------------------------------------------------------------------------ segments
+@dataclass(frozen=True)
+class Cruise:
+    """Constant velocity."""
+
+    def propagate(self, x, dt):
+        return jnp.concatenate([x[:3] + dt * x[3:], x[3:]])
+
+
+@dataclass(frozen=True)
+class Kepler:
+    """Two-body motion about a centre of gravitational parameter `mu` [km^3/s^2] (universal variables, `n_iter` fixed Newton iterations)."""
+    mu: float
+    n_iter: int
+
+    def propagate(self, x, dt):
+        r, v = kepler_propagate(x[:3], x[3:], dt, self.mu, self.n_iter)
+        return jnp.concatenate([r, v])
+
+
+@dataclass(frozen=True)
+class KeplerJ2:
+    """Two-body motion with the first-order secular J2 of the central body (pole along z)."""
+    mu: float
+    n_iter: int
+    j2: float
+    req: float
+
+    def propagate(self, x, dt):
+        r, v = kepler_j2_propagate(x[:3], x[3:], dt, self.mu, self.n_iter, self.j2, self.req)
+        return jnp.concatenate([r, v])
+
+
+@dataclass(frozen=True)
+class Planetocentric:
+    """The planetocentric arc of a patched-conic flyby: hyperbolic two-body motion about the planet (`mu` [km^3/s^2]), the state in
+    planet-centred ecliptic axes. `planet` is the Kepler orbit of the planet, (a, e, inc, node, varpi, lam0, mu_sun) as a tuple, so that
+    `offset(t)`, the heliocentric state of the planet, turns the planetocentric state into the heliocentric one. The planet does not depend
+    on the parameters (nominal ephemeris), so the offset changes no sensitivity."""
+    mu: float
+    n_iter: int
+    planet: tuple
+
+    def propagate(self, x, dt):
+        r, v = kepler_propagate(x[:3], x[3:], dt, self.mu, self.n_iter, True)
+        return jnp.concatenate([r, v])
+
+    def offset(self, t):
+        r, v = planet_state(t, jnp.asarray(self.planet, float))
+        return jnp.concatenate([r, v])
+
+
+def _offset(segment, t):
+    """Frame offset of a segment at time t: the heliocentric state of the centre of a planet-centred arc, zero otherwise."""
+    f = getattr(segment, "offset", None)
+    return jnp.zeros(6) * t if f is None else f(t)
+
+
+def transition(segment, x, dt):
+    """(state after dt, Phi = d state(dt) / d x) of a segment."""
+    f = lambda y: segment.propagate(y, dt)
+    return f(x), jax.jacfwd(f)(x)
+
+
+# ------------------------------------------------------------------------------------------------------------------------ chains
+@dataclass(frozen=True)
+class Chain:
+    """Static description of the trajectory of one body.
+
+    A plain chain: `segment` is the motion between impulses, `i0` the position of the epoch state in the parameter vector, `impulses` a
+    tuple of (j0, k) in time order: the velocity change sits at j0 .. j0 + 2 of the parameter vector and happens at time `Trajectory.t_imp[k]`.
+
+    A **relative chain** (proximity operations) has a cached numeric arc: `cache` is its index in `Trajectory.caches`, `base` the index of
+    the body it moves relative to (a plain chain) and `cols` the positions in the parameter vector of the parameters the cache was integrated
+    for, in the order of its columns (epoch state, dynamic parameters, impulses). The state is that of the base body plus the relative state
+    of the cache; `segment`, `i0` and `impulses` are not used.
+
+    A **handover** is a relative chain that also has `segment`, `i0` and `impulses`, and `arrive`, the index in `Trajectory.t_imp` of the
+    arrival epoch. Before it the body moves on its own plain chain (a heliocentric Kepler arc, say); at the arrival the state relative to the
+    base body, and its sensitivity to every parameter, are handed to the cache, which was integrated from that epoch. `cols` then lists
+    only the columns of the cache after the epoch state (dynamic parameters, impulses): the epoch state of the cache is the handed-over one
+    (the patch epoch is fixed at its nominal value).
+
+    A **patched chain** (flyby) lists its boundaries in `bounds`, in time order: (j0, k) is an impulse as in `impulses` and (None, k) a
+    **patch**, the change of central body at the fixed epoch `t_imp[k]`; `segments` gives the segment of every arc (one more than boundaries).
+    A patch changes the frame offset of the state (`Planetocentric.offset`) and nothing else: the state is shifted by the difference of the
+    offsets, the sensitivity of the start of the next arc is Phi @ Psi of the previous one. `impulses` then repeats the impulses of `bounds`."""
+    segment: object = None
+    i0: int = 0
+    impulses: tuple = ()
+    base: int | None = None
+    cache: int | None = None
+    cols: tuple = ()
+    arrive: int | None = None
+    bounds: tuple = ()
+    segments: tuple = ()
+
+    def boundary_list(self):
+        """The boundaries of a plain chain in time order, as (first parameter of the impulse or None for a patch, index into `t_imp`)."""
+        return self.bounds if self.bounds else tuple(self.impulses)
+
+    def arc_segments(self):
+        """The segment of every arc (one more than boundaries)."""
+        return self.segments if self.segments else (self.segment,) * (len(self.boundary_list()) + 1)
+
+    @property
+    def relative(self) -> bool:
+        return self.cache is not None
+
+    @property
+    def handover(self) -> bool:
+        return self.cache is not None and self.arrive is not None
+
+
+@tree_util.register_pytree_node_class
+class Trajectory:
+    """All bodies: nominal parameters, prior factor, impulse times, one `Chain` per body and the cached numeric arcs.
+
+    A pytree: the arrays are the leaves, the chains are static. It can be passed through `jit` and `vmap`."""
+
+    def __init__(self, p_nom, scale, t_imp, chains, caches=()):
+        self.p_nom, self.scale = jnp.asarray(p_nom, float), jnp.asarray(scale, float)
+        self.t_imp = jnp.asarray(t_imp, float).reshape(-1)
+        self.chains = tuple(chains)
+        self.caches = tuple(caches)                       # cached numeric arcs (`core.numeric.Trajectory`), arrays
+        n = self.p_nom.shape[0]
+        for ch in self.chains:
+            if ch.relative:
+                if not (ch.base is not None and 0 <= ch.base < len(self.chains)) or self.chains[ch.base].relative or ch.cache >= len(self.caches):
+                    raise ValueError("a relative chain needs a base body that is not itself relative, and a cached arc")
+                if any(c >= n for c in ch.cols):
+                    raise ValueError("a chain refers to parameters beyond the end of the parameter vector")
+                if ch.arrive is not None and not 0 <= ch.arrive < self.t_imp.shape[0]:
+                    raise ValueError("the arrival epoch of a handover is an index into the impulse times")
+                if not ch.handover:
+                    continue
+            if ch.i0 + 6 > n or any(j0 + 3 > n for j0, _ in ch.impulses):
+                raise ValueError("a chain refers to parameters beyond the end of the parameter vector")
+            ks = [k for _, k in ch.impulses]
+            if ks != sorted(ks) and not ch.bounds:
+                raise ValueError("impulses of a chain must be given in time order")
+            if ch.segments and len(ch.segments) != len(ch.boundary_list()) + 1:
+                raise ValueError("a chain needs one segment more than it has boundaries")
+
+    def tree_flatten(self):
+        return (self.p_nom, self.scale, self.t_imp, self.caches), (self.chains,)
+
+    @classmethod
+    def tree_unflatten(cls, aux, children):
+        return cls(*children[:3], aux[0], children[3])
+
+    @property
+    def n(self) -> int:
+        return int(self.p_nom.shape[0])
+
+    @property
+    def n_bodies(self) -> int:
+        return len(self.chains)
+
+    # ---------------------------------------------------------------------------------------------------- the stored table
+    def _own_arcs(self, ch, p):
+        """(t_arc (m+1,), x_arc (m+1, 6), psi_arc (m+1, 6, n)) of a plain chain."""
+        n = p.shape[0]
+        x = p[ch.i0:ch.i0 + 6]
+        psi = jnp.zeros((6, n)).at[:, ch.i0:ch.i0 + 6].set(jnp.eye(6))
+        ts, xs, ps, tp = [jnp.zeros(())], [x], [psi], jnp.zeros(())
+        segs = ch.arc_segments()
+        for a, (j0, k) in enumerate(ch.boundary_list()):
+            tk = self.t_imp[k]
+            x, Phi = transition(segs[a], x, tk - tp)
+            psi = Phi @ psi
+            if segs[a + 1] is not segs[a]:                                         # change of frame (a patch)
+                x = x + _offset(segs[a], tk) - _offset(segs[a + 1], tk)
+            if j0 is not None:
+                x = x.at[3:].add(p[j0:j0 + 3])
+                psi = psi.at[3:, j0:j0 + 3].add(jnp.eye(3))
+            ts.append(tk), xs.append(x), ps.append(psi)
+            tp = tk
+        return jnp.stack(ts), jnp.stack(xs), jnp.stack(ps)
+
+    @staticmethod
+    def _switch(ch, i, fn):
+        """fn(segment) for the segment of arc i (traced): a direct call when the chain has one segment, else a branch per distinct segment."""
+        segs = ch.arc_segments()
+        distinct = []
+        for sg in segs:
+            if not any(sg is d for d in distinct):
+                distinct.append(sg)
+        if len(distinct) == 1:
+            return fn(distinct[0])
+        ids = jnp.asarray([next(j for j, d in enumerate(distinct) if d is sg) for sg in segs], jnp.int32)
+        return jax.lax.switch(ids[i], [lambda sg=sg: fn(sg) for sg in distinct])
+
+    @staticmethod
+    def _chain_at(ch, arc, t):
+        ta, xa, pa = arc
+        i = jnp.sum(t >= ta[1:]).astype(jnp.int32)               # the arc that contains t
+        x, Phi = Trajectory._switch(ch, i, lambda sg: transition(sg, xa[i], t - ta[i]))
+        x = x + Trajectory._switch(ch, i, lambda sg: _offset(sg, t))
+        return x, Phi @ pa[i]
+
+    def arcs(self, p=None):
+        """For every body (tuple): (t_arc (m+1,), x_arc (m+1, 6), psi_arc (m+1, 6, n)): start time, nominal start state and sensitivity
+        of the start state to ALL parameters, of every arc (arc 0 starts at the epoch, arc k at the k-th impulse). Computed once.
+        A handover also carries the state relative to its base body at the arrival and the sensitivity of that to every parameter, as
+        a fourth item (6, n); a relative chain without a plain part has no table of its own (its cache is the table): None."""
+        p = self.p_nom if p is None else p
+        out = [None if (ch.relative and not ch.handover) else self._own_arcs(ch, p) for ch in self.chains]
+        for b, ch in enumerate(self.chains):
+            if ch.handover:
+                ta = self.t_imp[ch.arrive]
+                x, Psi = self._chain_at(ch, out[b], ta)
+                xb, Psib = self._chain_at(self.chains[ch.base], out[ch.base], ta)
+                out[b] = (*out[b], Psi - Psib)
+        return tuple(out)
+
+    def at(self, arcs, t):
+        """(x (6 N,), Psi (6 N, n)): nominal state and its sensitivity to the parameters at time t, from the stored table."""
+        xs, Ps = [None] * len(self.chains), [None] * len(self.chains)
+        for b, (ch, arc) in enumerate(zip(self.chains, arcs)):
+            if arc is not None:
+                xs[b], Ps[b] = self._chain_at(ch, arc[:3], t)
+        for b, ch in enumerate(self.chains):
+            if not ch.relative:
+                continue
+            xr, Psr = numeric.interpolate(self.caches[ch.cache], t)
+            cols = jnp.asarray(ch.cols, jnp.int32)
+            zero = jnp.zeros_like(Ps[ch.base])
+            if ch.handover:                                          # the cache starts from the state handed over at the arrival
+                Psi_r = Psr[:, :6] @ arcs[b][3] + zero.at[:, cols].set(Psr[:, 6:])
+                after = t >= self.t_imp[ch.arrive]
+                xs[b] = jnp.where(after, xs[ch.base] + xr, xs[b])
+                Ps[b] = jnp.where(after, Ps[ch.base] + Psi_r, Ps[b])
+            else:
+                xs[b], Ps[b] = xs[ch.base] + xr, Ps[ch.base] + zero.at[:, cols].set(Psr)
+        return jnp.concatenate(xs), jnp.concatenate(Ps, axis=0)
+
+    def x_and_psi(self, t):
+        """One-off form of `at(arcs(), t)`."""
+        return self.at(self.arcs(), t)
+
+    def sensitivity(self, arcs, t):
+        """(x, G) with G = Psi S = dx/dq: the sensitivity to the prior-normalised parameters."""
+        x, Psi = self.at(arcs, t)
+        return x, (Psi * self.scale[None, :] if self.scale.ndim == 1 else Psi @ self.scale)
+
+    # ---------------------------------------------------------------------------------------------------- the state as a function of p
+    def _plain_state(self, ch, t, p):
+        x, tp, xa, ta = p[ch.i0:ch.i0 + 6], jnp.zeros(()), [], []
+        xa.append(x), ta.append(tp)
+        segs = ch.arc_segments()
+        for a, (j0, k) in enumerate(ch.boundary_list()):
+            tk = self.t_imp[k]
+            x = segs[a].propagate(x, tk - tp)
+            if segs[a + 1] is not segs[a]:
+                x = x + _offset(segs[a], tk) - _offset(segs[a + 1], tk)
+            if j0 is not None:
+                x = x.at[3:].add(p[j0:j0 + 3])
+            xa.append(x), ta.append(tk)
+            tp = tk
+        ta_, xa_ = jnp.stack(ta), jnp.stack(xa)
+        i = jnp.sum(t >= ta_[1:]).astype(jnp.int32)
+        return self._switch(ch, i, lambda sg: sg.propagate(xa_[i], t - ta_[i]) + _offset(sg, t))
+
+    def state(self, t, p):
+        """State (6 N,) at time t from the parameters p. No sensitivities: a plain function that JAX can differentiate, used to check
+        the matrix chain (`at`) against `jax.jacfwd` of the whole composition (the cached relative arcs enter linearly, as in `at`)."""
+        out = [None if (ch.relative and not ch.handover) else self._plain_state(ch, t, p) for ch in self.chains]
+        for b, ch in enumerate(self.chains):
+            if not ch.relative:
+                continue
+            cache, cols = self.caches[ch.cache], jnp.asarray(ch.cols, jnp.int32)
+            xr, Psr = numeric.interpolate(cache, t)
+            if ch.handover:
+                ta = self.t_imp[ch.arrive]
+                rel0 = lambda q: self._plain_state(ch, ta, q) - self._plain_state(self.chains[ch.base], ta, q)
+                dx = Psr[:, :6] @ (rel0(p) - rel0(self.p_nom)) + Psr[:, 6:] @ (p[cols] - self.p_nom[cols])
+                out[b] = jnp.where(t >= ta, out[ch.base] + xr + dx, out[b])
+            else:
+                out[b] = out[ch.base] + xr + Psr @ (p[cols] - self.p_nom[cols])
+        return jnp.concatenate(out)

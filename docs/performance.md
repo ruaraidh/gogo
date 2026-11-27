@@ -1,0 +1,36 @@
+# Performance
+
+CPU, float64, one core. Timings are indicative.
+
+| Case | Time |
+|---|---|
+| One `knowledge_at`, 28 passes, cruise / Kepler | 0.24 ms / 2.2 ms |
+| 196-epoch evolution, cruise / Kepler | 3.7 ms / 13 ms |
+| Gradient w.r.t. all pass parameters, cruise / Kepler | 4 ms / 32 ms |
+| Compilation, cruise / Kepler | 1 s / 4 s |
+| With weight profile (9 knots) | about 5x per evolution |
+| Dropout Monte Carlo, 10^5 draws | about 0.5 s |
+| 3 stations, 60 days, 362 passes, one evolution, 12 nodes | 25.7 ms |
+| the same with 4 / 3 / 2 nodes per segment | 9.2 / 7.2 / 4.9 ms (2 nodes: 4e-5 accuracy) |
+| With 51 / 96 parameters (manoeuvres, accelerations) | 22 / 36 ms |
+
+The speed comes from: compressing completed passes once, re-using the state transition matrix between observables, a fixed number of
+Newton iterations (no data-dependent loops), forward-mode autodiff, and `vmap`/`jit` throughout.
+
+## The first call of a session
+
+The first knowledge evolution of a scenario in a new Python process is slow (about 13 s on a 20-day, one-station case on 2 cores) and the same call
+again takes 0.2 s: the time is JAX compiling the computation for the array sizes of that scenario. A scenario with another number of passes,
+events or parameters compiles again, and so does a new process.
+
+`gogo.enable_cache()` writes the compiled code to disk, so a restarted notebook, a web server or another process loads it instead: the same
+first call took 6 s instead of 27 s, and one test file (16 cases) 57 s instead of 201 s. The cache is keyed on the compiled code and the array
+sizes, so changing the engine recompiles what changed and an upgrade of JAX recompiles everything. The test suite switches it on in `tests/conftest.py`
+(folder `.jax_cache`; `GOGO_NO_CACHE=1` runs cold).
+
+The whole suite (41 files, 454 cases, one process per file, two in parallel on 2 cores): about 80 CPU-minutes before the cache (about 40 min of wall
+time), 47 CPU-minutes in the first run with the cache on (the files already share compilations through it) and 16 CPU-minutes, about 11 min of wall
+time, in the second. `test_flyby.py` and `test_core_flyby.py` each use about 4 GB of memory: do not run them at the same time on an 8 GB machine
+(the second is killed without a summary line).
+
+Reproduce with `examples/benchmark_phase3.py` and `benchmark_phase4.py`.

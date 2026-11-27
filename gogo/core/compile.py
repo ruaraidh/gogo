@@ -1,0 +1,389 @@
+"""Scenario -> trajectory and parameter registry.
+
+Phase 1 compiles the closed-form dynamics: cruise, heliocentric Kepler, geocentric Kepler (Earth orbiter) with or without secular J2,
+and several such bodies. What the later phases bring is refused with a message that names the phase, so a scenario never silently
+loses a feature:
+
+    (nothing: the flyby, with or without manoeuvres and random accelerations, is compiled since phase 5.)
+
+Manoeuvres and random accelerations (phase 3) are impulses on the chain of their body: every manoeuvre is a parameter block of 3 (its
+execution error is the prior), every random-acceleration entry one block of 3 per interval, independent or, with `correlation_hours`, a
+first-order Gauss-Markov process (the prior covariance of two intervals is sigma^2 exp(-|dt| / tau)).
+
+The nominal state and the prior come from the same settings logic as the legacy engine (`gogo.model`): frames, epochs, orbits given
+as elements or radii, priors as sigmas, covariances or elements. Only the propagation is new.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import NamedTuple
+
+import numpy as np
+import jax.numpy as jnp
+
+from .. import reference as ref
+from . import observables as O
+from .dynamics import ecliptic_from_equatorial, geo_iterations, kepler_iterations
+from ..model import _earth_orbit, _prior_factor, initial_state
+from ..settings import DAY, Scenario, body_scenario
+from .params import STATE_LABELS, Param, Registry
+from .trajectory import Chain, Cruise, Kepler, KeplerJ2, Planetocentric, Trajectory
+
+
+class Compiled(NamedTuple):
+    trajectory: Trajectory
+    registry: Registry
+
+
+def _refuse(scn: Scenario):
+    """Nothing is refused any more: every feature of the settings compiles (the flyby since phase 5; the settings reject what cannot combine)."""
+
+
+def _body(bs: Scenario):
+    """(segment, nominal state, prior factor, mu) of the single body of the single-body scenario `bs`."""
+    sp = bs.spacecraft[0]
+    t_max = bs.t_end + 3 * DAY
+    if sp.j2 and sp.dynamics != "geo":
+        raise ValueError("`j2` is an option of the Earth orbiter (dynamics 'geo')")
+    if sp.dynamics == "cruise":
+        x0 = initial_state(bs)
+        return Cruise(), x0, _prior_factor(sp, x0, None), None
+    if sp.dynamics == "geo":
+        x0 = initial_state(bs)
+        seg = KeplerJ2(ref.MU_EARTH, geo_iterations(t_max), ref.J2_EARTH, ref.R_EARTH) if sp.j2 else Kepler(ref.MU_EARTH, geo_iterations(t_max))
+        return seg, x0, _prior_factor(sp, x0, ref.MU_EARTH), ref.MU_EARTH
+    if sp.dynamics == "kepler":
+        r_geo = initial_state(bs)
+        earth = _earth_orbit(bs)
+        M = ref.ecliptic_from_equatorial(np.radians(bs.earth.obliquity_deg))
+        re, ve = earth.state(np.array([0.0]))
+        x0 = np.concatenate([re[0] + M @ r_geo[:3], ve[0] + M @ r_geo[3:]])
+        return Kepler(ref.MU_SUN, kepler_iterations(t_max)), x0, _prior_factor(sp, x0, ref.MU_SUN), ref.MU_SUN
+    raise ValueError(f"unknown dynamics {sp.dynamics!r}")
+
+
+def _states(scn: Scenario, reg: Registry):
+    """Add the epoch state of every spacecraft to the registry; the chains of the trajectory."""
+    chains = []
+    for i, sp in enumerate(scn.spacecraft):
+        segment, x0, factor, _ = _body(body_scenario(scn, i))
+        sl = reg.add(Param(f"{sp.name}.state", x0, factor, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
+        chains.append(Chain(segment, sl.start))
+    return chains
+
+
+def _frame_rotation(scn: Scenario):
+    """Rotations (equatorial -> model axes, ecliptic -> model axes) of the manoeuvre frames: the model axes are ecliptic for heliocentric
+    dynamics ('kepler'), equatorial otherwise."""
+    M = np.asarray(ecliptic_from_equatorial(np.radians(scn.earth.obliquity_deg)))       # equatorial -> ecliptic
+    if scn.spacecraft[0].dynamics in ("kepler", "proximity"):                              # heliocentric ecliptic axes
+        return M, np.eye(3)
+    return np.eye(3), M.T
+
+
+def _symmetric_root(K):
+    """A square root S of the symmetric positive semi-definite K (S S^T = K) that stays accurate when K is singular (eigenvalue form)."""
+    w, V = np.linalg.eigh(K)
+    return V * np.sqrt(np.clip(w, 0.0, None))
+
+
+def _impulses(scn: Scenario, reg: Registry, chains):
+    """Add the manoeuvres and the random accelerations to the registry; returns (chains with their impulses, impulse times).
+
+    Per body the impulses are in time order, as the chain requires."""
+    from_eq, from_ecl = _frame_rotation(scn)
+    found = {i: [] for i in range(len(chains))}                                # found[body]: (time, first parameter)
+
+    def put(body, time, j0):
+        found[body].append((time, j0))
+
+    for m, mn in enumerate(scn.manoeuvres):
+        R = from_eq if mn.frame == "equatorial" else from_ecl
+        dv = np.asarray(mn.dv_kms, float)
+        C = mn.error.sigma_kms ** 2 * np.eye(3)
+        if mn.error.sigma_gain and np.linalg.norm(dv) > 0:
+            u = dv / np.linalg.norm(dv)
+            C = C + (mn.error.sigma_gain * np.linalg.norm(dv)) ** 2 * np.outer(u, u)
+        name = scn.spacecraft[mn.body_index].name
+        sl = reg.add(Param(f"{name}.manoeuvre[{m}]", R @ dv, np.linalg.cholesky(R @ C @ R.T + 1e-300 * np.eye(3)), "impulse",
+                           labels=[f"{name}.manoeuvre[{m}].d{c}" for c in "vx vy vz".split()], body=name))
+        put(mn.body_index, mn.time_days * 86400.0, sl.start)
+    for a, an in enumerate(scn.accel_noise):
+        dt = an.interval_hours * 3600.0
+        t0, t1 = an.start_days * 86400.0, (scn.t_end if an.end_days is None else an.end_days * 86400.0)
+        n = int(np.floor((t1 - t0) / dt + 1e-9))
+        if n <= 0:
+            continue
+        times = t0 + (np.arange(n) + 0.5) * dt
+        sig = an.sigma_kms2 * dt                                                # velocity change of one interval, 1-sigma per axis
+        if an.correlation_hours is None:
+            factor = np.full(3 * n, sig)
+        else:                                                                    # first-order Gauss-Markov: sigma^2 exp(-|dt| / tau), per axis
+            K = np.exp(-np.abs(times[:, None] - times[None, :]) / (an.correlation_hours * 3600.0))
+            factor = sig * np.kron(_symmetric_root(K), np.eye(3))
+        name = scn.spacecraft[an.body_index].name
+        sl = reg.add(Param(f"{name}.accel[{a}]", np.zeros(3 * n), factor, "impulse",
+                           labels=[f"{name}.accel[{a}][{j}].d{c}" for j in range(n) for c in "vx vy vz".split()], body=name))
+        for j in range(n):
+            put(an.body_index, times[j], sl.start + 3 * j)
+    out, times_sorted = [], []
+    for i, ch in enumerate(chains):
+        ordered = sorted(found[i], key=lambda f: f[0])                          # stable: a manoeuvre before an acceleration at the same time
+        out.append(Chain(ch.segment, ch.i0, tuple((j0, len(times_sorted) + r) for r, (_, j0) in enumerate(ordered))))
+        times_sorted += [t for t, _ in ordered]                              # the times in the order of the chains: k indexes them
+    return out, np.asarray(times_sorted, float)
+
+
+def _proximity(scn: Scenario, reg: Registry):
+    """Proximity operations around a small body: the small body on a heliocentric Kepler arc with an uncertain state, the spacecraft
+    relative to it on a cached numeric arc (point-mass gravity of the body, cannonball SRP), GM and Cr estimated, manoeuvres as impulses
+    inside the cache. Body 0 is the spacecraft (heliocentric state = body + relative), body 1 the small body.
+
+    The windows and the visibility of the ground tracking come from the nominal motion of this chain (`gogo.core.nominal`)."""
+    import jax.numpy as jnp
+    from .. import proximity as prox
+    from . import numeric as N
+    if scn.accel_noise:
+        raise NotImplementedError("random accelerations are not modelled in proximity operations (the relative arc has no impulse grid for them)")
+    sp, sb = scn.spacecraft[0], scn.small_body
+    ast = prox.asteroid_view(sb, sp)
+    xa, xr = prox.body_state(ast), prox.relative_state(ast)
+    theta = np.array([ast.gm_km3s2, ast.cr])
+    S_rel = prox._factor(ast.rel_covariance, ast.rel_elements_sigma, ast.rel_position_sigma_km, ast.rel_velocity_sigma_kms, xr, ast.gm_km3s2)
+    S_ast = prox._factor(ast.covariance, ast.elements_sigma, ast.position_sigma_km, ast.velocity_sigma_kms, xa, ref.MU_SUN)
+    s_rel = reg.add(Param(f"{sp.name}.state", xr, S_rel, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
+    reg.add(Param("dynamics", theta, np.array([ast.gm_rel_sigma * ast.gm_km3s2, ast.cr_sigma]), "dynamic", labels=["GM", "Cr"]))
+    s_ast = reg.add(Param(f"{sb.name}.state", xa, S_ast, "state", labels=[f"{sb.name}.{c}" for c in STATE_LABELS], body=sb.name))
+    chains, t_imp = _impulses(scn, reg, [Chain(None, s_rel.start), Chain(Kepler(ref.MU_SUN, kepler_iterations(scn.t_end + 3 * DAY)), s_ast.start)])
+    imp = chains[0].impulses                                                                    # (first parameter, index into t_imp), in time order
+    mt = np.array([t_imp[k] for _, k in imp])
+    p_nom = reg.p_nom
+    dv = np.array([p_nom[j0:j0 + 3] for j0, _ in imp]).reshape(-1, 3)
+    f = prox.force(ast, scn.t_end)
+    h = ast.step_s if ast.step_s else N.nominal_step(xr[:3], xr[3:], ast.gm_km3s2, ast.step_factor)
+    if len(imp):
+        h = N.grid_step(np.diff(np.concatenate([[0.0], mt, [scn.t_end]])), h)
+        cache = N.propagate_arcs(f, xr, theta, mt, dv, scn.t_end, h)
+    else:
+        cache = N.propagate_grid(f, xr, theta, scn.t_end, h)
+    cols = tuple(range(8)) + tuple(j for j0, _ in imp for j in range(j0, j0 + 3))               # the columns of the cache, in its order
+    return [Chain(None, s_rel.start, base=1, cache=0, cols=cols), chains[1]], t_imp, (cache,)
+
+
+def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float):
+    """(chains, impulse times, caches) of a spacecraft that cruises on a heliocentric Kepler arc from the epoch state `x_h` (prior factor `factor`:
+    (position, velocity) sigmas or a 6 x 6 root), may make manoeuvres on the way, and **arrives** at the small body of the scenario at the epoch
+    `arrival_s` [s], where proximity operations begin; manoeuvres after the arrival are made in the proximity arc. See `Handover`."""
+    from .. import proximity as prox
+    from . import numeric as N
+    if scn.small_body is None:
+        raise ValueError("a handover needs a proximity scenario (`small_body=`)")
+    if scn.accel_noise:
+        raise NotImplementedError("random accelerations are not modelled in proximity operations")
+    sp, sb = scn.spacecraft[0], scn.small_body
+    ast = prox.asteroid_view(sb, sp)
+    xa = prox.body_state(ast)
+    x_h = np.asarray(x_h, float)
+    ps = np.asarray(factor, float)
+    factor = np.concatenate([np.full(3, ps[0]), np.full(3, ps[1])]) if ps.shape == (2,) else ps
+    theta = np.array([ast.gm_km3s2, ast.cr])
+    S_ast = prox._factor(ast.covariance, ast.elements_sigma, ast.position_sigma_km, ast.velocity_sigma_kms, xa, ref.MU_SUN)
+    n_it = kepler_iterations(scn.t_end + 3 * DAY)
+    seg = Kepler(ref.MU_SUN, n_it)
+    s_h = reg.add(Param(f"{sp.name}.state", x_h, factor, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
+    s_dyn = reg.add(Param("dynamics", theta, np.array([ast.gm_rel_sigma * ast.gm_km3s2, ast.cr_sigma]), "dynamic", labels=["GM", "Cr"]))
+    s_ast = reg.add(Param(f"{sb.name}.state", xa, S_ast, "state", labels=[f"{sb.name}.{c}" for c in STATE_LABELS], body=sb.name))
+    chains, t_all = _impulses(scn, reg, [Chain(None, s_h.start), Chain(seg, s_ast.start)])
+    imp = chains[0].impulses
+    times = [t_all[k] for _, k in imp]
+    if any(abs(t - arrival_s) < 1e-6 for t in times):
+        raise ValueError("a manoeuvre at the very epoch of the arrival is ambiguous: put it a little before (cruise) or after (proximity)")
+    pre = tuple((j0, k + 1) for (j0, k), t in zip(imp, times) if t < arrival_s)           # impulses of the heliocentric part; t_imp[0] is the arrival
+    post = [(j0, t) for (j0, _), t in zip(imp, times) if t > arrival_s]                    # impulses inside the proximity arc
+    mt = np.array([t for _, t in post])
+    dv = np.array([reg.p_nom[j0:j0 + 3] for j0, _ in post]).reshape(-1, 3)
+    # nominal state at the arrival: the heliocentric arc through the manoeuvres before it, minus the body
+    x, tp = jnp.asarray(x_h), 0.0
+    for j0, k in pre:
+        tk = float(t_all[k - 1])
+        x = seg.propagate(x, tk - tp).at[3:].add(jnp.asarray(reg.p_nom[j0:j0 + 3]))
+        tp = tk
+    xr0 = np.asarray(seg.propagate(x, arrival_s - tp) - seg.propagate(jnp.asarray(xa), arrival_s))      # relative state at the arrival
+    f = prox.force(ast, scn.t_end)
+    h0 = ast.step_s if ast.step_s else N.nominal_step(xr0[:3], xr0[3:], ast.gm_km3s2, ast.step_factor)
+    h = N.grid_step(np.diff(np.concatenate([[arrival_s], mt, [scn.t_end]])), h0)
+    cache = N.propagate_arcs(f, xr0, theta, mt, dv, scn.t_end, h, t_start=arrival_s)
+    cols = (s_dyn.start, s_dyn.start + 1) + tuple(j for j0, _ in post for j in range(j0, j0 + 3))
+    return ([Chain(seg, s_h.start, impulses=pre, base=1, cache=0, cols=cols, arrive=0), chains[1]],
+            np.concatenate([[arrival_s], np.asarray(t_all, float)]), (cache,))
+
+
+def arrival_bodies(x_helio, prior_sigma, arrival_s: float):
+    """Bodies of a spacecraft that cruises on a heliocentric Kepler arc and **arrives** at the small body of a proximity scenario at the
+    epoch `arrival_s` [s], where proximity operations begin (a handover: the state relative to the small body at the arrival, and its
+    sensitivity to the heliocentric epoch state and to everything else, are the start of the cached numeric arc).
+
+    `x_helio`: heliocentric ecliptic state of the spacecraft at the scenario epoch [km, km/s]; `prior_sigma`: (position, velocity) 1-sigma or
+    a 6 x 6 prior factor. The scenario supplies the small body (state, prior, GM, SRP), the manoeuvres (before the arrival they are made in the
+    heliocentric arc, after it in the proximity arc) and the integration settings; its own relative epoch state is not used. Pass the result as
+    `bodies=` to `compile_model`. The patch epoch is fixed at its nominal value (the arrival does not move with the estimated state)."""
+    return lambda scn, reg: _handover_bodies(scn, reg, x_helio, prior_sigma, arrival_s)
+
+
+@dataclass(frozen=True)
+class Handover:
+    """The arrival at a small body, as `Scenario.chain` (the interface sets it for a trajectory with a `Patch` from a heliocentric Kepler arc to a
+    proximity arc): at the epoch `arrival_s` [s] the heliocentric state of the spacecraft (the scenario's own, a Kepler arc with its manoeuvres)
+    becomes a state relative to the scenario's small body, and the motion goes on as proximity operations. Hashable, so the nominal geometry of the
+    scenario is cached. A callable `(scenario, registry) -> (chains, impulse times, caches)`, as `Patches`."""
+    arrival_s: float
+    handover = True
+
+    def __call__(self, scn: Scenario, reg: Registry):
+        _, x0, factor, _ = _body(body_scenario(scn, 0))
+        return _handover_bodies(scn, reg, x0, factor, self.arrival_s)
+
+
+def _flyby(scn: Scenario, reg: Registry):
+    """The patched-conic flyby as a chain: heliocentric Kepler arc, patch at the entry epoch, planetocentric hyperbola, patch at the exit
+    epoch, heliocentric Kepler arc. The design (`gogo.flyby.design`) gives the epoch state and the patch epochs; manoeuvres and random
+    accelerations are impulses in whichever arc they fall (the new capability of the core engine)."""
+    from .. import flyby as fb
+    d = fb.design(scn)
+    sp = scn.spacecraft[0]
+    n_it = max(kepler_iterations(scn.t_end + 3 * DAY), 12)
+    factor = _prior_factor(sp, d.p0, ref.MU_SUN)
+    sl = reg.add(Param(f"{sp.name}.state", d.p0, factor, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
+    chains, t_imp = _impulses(scn, reg, [Chain(None, sl.start)])
+    imp, t_imp = chains[0].impulses, np.asarray(t_imp, float)
+    po = d.planet
+    seg_h = Kepler(ref.MU_SUN, n_it)
+    seg_p = Planetocentric(d.mu_planet, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)))
+    items = [(t_imp[k], 1, j0, k) for j0, k in imp]
+    t_all = list(t_imp) + [d.t_in, d.t_out]
+    items += [(d.t_in, 0, None, len(t_imp)), (d.t_out, 2, None, len(t_imp) + 1)]
+    items.sort(key=lambda it: (it[0], it[1]))                                         # on a tie: entry patch, impulse, exit patch
+    bounds = tuple((j0, k) for _, _, j0, k in items)
+    segments, cur = [seg_h], seg_h
+    for _, kind, _, _ in items:
+        if kind == 0:
+            cur = seg_p
+        elif kind == 2:
+            cur = seg_h
+        segments.append(cur)
+    return [Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments))], np.asarray(t_all, float), ()
+
+
+@dataclass(frozen=True)
+class Patches:
+    """The patches of a chain that changes its central body (set as `Scenario.chain` by the interface): at the epochs `times` [s], in time order, the
+    motion goes from heliocentric to planetocentric about `planets[k]` (a name, with the mean longitude `lam0_deg[k]` at the start, None: from
+    the date) or back. `into[k]` says which: True when patch k enters the planetocentric arc named `names[k]`, False when it leaves it.
+
+    A callable `(scenario, registry) -> (chains, impulse times, caches)`, the form that `compile_model` takes as `bodies=`: the epoch state is the one
+    of the scenario's spacecraft (a heliocentric Kepler arc), its manoeuvres and random accelerations are impulses in whichever arc they fall,
+    and the planetocentric arcs are hyperbolas about the planets; the patch epochs are fixed at their nominal values."""
+    names: tuple
+    times: tuple
+    planets: tuple
+    lam0_deg: tuple
+    into: tuple
+
+    def __call__(self, scn: Scenario, reg: Registry):
+        from .. import flyby as fb
+        sp = scn.spacecraft[0]
+        segment, x0, factor, _ = _body(body_scenario(scn, 0))
+        n_it = max(segment.n_iter, 12)
+        sl = reg.add(Param(f"{sp.name}.state", x0, factor, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
+        chains, t_imp = _impulses(scn, reg, [Chain(None, sl.start)])
+        imp, t_imp = chains[0].impulses, np.asarray(t_imp, float)
+        seg_h = Kepler(ref.MU_SUN, n_it)
+        after = []                                                            # the segment after each patch
+        for planet, lam0, into in zip(self.planets, self.lam0_deg, self.into):
+            if into:
+                po, mu_p, _, _ = fb.planet_orbit(scn, planet, lam0)
+                after.append(Planetocentric(mu_p, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu))))
+            else:
+                after.append(seg_h)
+        items = [(t_imp[k], 1, j0, k) for j0, k in imp]
+        t_all = list(t_imp)
+        for m, (t, into) in enumerate(zip(self.times, self.into)):
+            items.append((t, 0 if into else 2, None, len(t_all)))
+            t_all.append(float(t))
+        patch_of = {k: m for m, k in enumerate(range(len(t_imp), len(t_all)))}
+        items.sort(key=lambda it: (it[0], it[1]))                             # on a tie: entry patches, impulses, exit patches
+        bounds = tuple((j0, k) for _, _, j0, k in items)
+        segments, cur = [seg_h], seg_h
+        for _, kind, _, k in items:
+            if kind != 1:
+                cur = after[patch_of[k]]
+            segments.append(cur)
+        chain = Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments))
+        self._check_hyperbolic(scn, reg, chain, np.asarray(t_all, float), after)
+        return [chain], np.asarray(t_all, float), ()
+
+    def _check_hyperbolic(self, scn, reg, chain, t_all, after):
+        """The nominal state at every entry patch must be hyperbolic about its planet (otherwise the patch epoch or the state is wrong)."""
+        import jax.numpy as jnp
+        traj = Trajectory(reg.p_nom, reg.scale, t_all, [chain], ())
+        for m, (name, t, into) in enumerate(zip(self.names, self.times, self.into)):
+            if not into:
+                continue
+            seg = after[m]
+            x = np.asarray(traj.state(jnp.asarray(t + 1e-6), traj.p_nom)) - np.asarray(seg.offset(jnp.asarray(t + 1e-6)))
+            r, v = np.linalg.norm(x[:3]), np.linalg.norm(x[3:])
+            if v * v / 2 - seg.mu / r <= 0.0:
+                raise ValueError(f"patch {name!r}: at day {t / DAY:.3f} the spacecraft is {r:,.0f} km from the planet and bound to it (v = {v:.3f} km/s, "
+                                 f"escape speed {np.sqrt(2 * seg.mu / r):.3f} km/s): the epoch of the patch or the state is not that of a flyby")
+
+
+def _bodies(scn: Scenario, reg: Registry):
+    """(chains, impulse times, cached arcs) of the scenario; the registry receives the parameters (states, dynamics, impulses)."""
+    if scn.chain is not None:
+        return scn.chain(scn, reg)
+    if scn.small_body is not None:
+        return _proximity(scn, reg)
+    if scn.flyby is not None:
+        return _flyby(scn, reg)
+    chains, t_imp = _impulses(scn, reg, _states(scn, reg))
+    return chains, t_imp, ()
+
+
+def compile_trajectory(scn: Scenario) -> Compiled:
+    """Trajectory (one chain per spacecraft) and registry (the epoch state of every spacecraft, in the order of `scn.spacecraft`)."""
+    _refuse(scn)
+    reg = Registry()
+    chains, t_imp, caches = _bodies(scn, reg)
+    return Compiled(Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches), reg)
+
+
+def compile_model(scn: Scenario, events=None, bodies=None):
+    """The whole model of a scenario: trajectory, registry (states, then the shared biases), geometry, and the sources of data.
+
+    Returns `(Model, Sources)`; see `gogo.core.information` for what is computed from them. `events`: the reference events, when the caller has
+    built them already. `bodies`: a function (scenario, registry) -> (chains, impulse times, caches) that replaces the bodies of the scenario,
+    for trajectories that settings cannot describe yet (`arrival_bodies`)."""
+    from .geometry import Geometry
+    from .information import Model
+    from .sources import compile_sources
+    _refuse(scn)
+    reg = Registry()
+    chains, t_imp, caches = (bodies or _bodies)(scn, reg)
+    sources, sigmas = compile_sources(scn, events)
+    bias_base, bias_dim = -1, 0
+    if sigmas:
+        bias_dim = max(o.dim for o in O.observables() if o.name in ("range", "doppler"))
+        bias_base = reg.n
+        reg.add(Param("shared_bias", np.zeros(len(sigmas) * bias_dim), np.repeat(sigmas, bias_dim), "bias",
+                      labels=[f"shared_bias[{g}].{c}" for g in range(len(sigmas)) for c in range(bias_dim)]))
+    dyn = scn.spacecraft[0].dynamics
+    heliocentric = scn.flyby is not None or dyn in ("kepler", "proximity")
+    earth = _earth_orbit(scn) if heliocentric else None
+    geom = Geometry([np.radians(s.lat_deg) for s in scn.stations], [np.radians(scn.gmst_deg + s.lon_deg) for s in scn.stations],
+                    [s.radius_km for s in scn.stations],
+                    earth=[earth.a, earth.e, earth.varpi, earth.lam0, ref.MU_SUN] if heliocentric else None,
+                    eps=np.radians(scn.earth.obliquity_deg) if heliocentric else 0.0,
+                    kind="kepler" if heliocentric else dyn,
+                    planet=next((sg.planet for sg in (chains[0].segments or ()) if isinstance(sg, Planetocentric)), None))
+    traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches)
+    return Model(traj, geom, reg, bias_base, bias_dim), sources

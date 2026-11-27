@@ -1,0 +1,570 @@
+{
+ "cases": {
+  "cruise": {
+   "extras": [
+    "dropout",
+    "noise_scaling"
+   ],
+   "family": "closed",
+   "keys": {
+    "dropout.baseline": [
+     5
+    ],
+    "dropout.greedy_metric": [
+     9
+    ],
+    "dropout.greedy_order": [
+     8
+    ],
+    "dropout.marginal": [
+     8
+    ],
+    "dropout.rank_cost": [
+     8
+    ],
+    "dropout.rank_order": [
+     8
+    ],
+    "dropout.single": [
+     8,
+     5
+    ],
+    "evolution.P": [
+     32,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     32
+    ],
+    "evolution.sigma_rtn": [
+     32,
+     3
+    ],
+    "evolution.sigma_sky": [
+     32
+    ],
+    "evolution.t": [
+     32
+    ],
+    "evolution.x_nom": [
+     32,
+     6
+    ],
+    "noise_scaling.exponent": [
+     3
+    ],
+    "noise_scaling.metric": [
+     3
+    ]
+   },
+   "seconds": 11.9
+  },
+  "cruise_accel_noise": {
+   "extras": [],
+   "family": "closed",
+   "keys": {
+    "evolution.P": [
+     32,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     32
+    ],
+    "evolution.sigma_rtn": [
+     32,
+     3
+    ],
+    "evolution.sigma_sky": [
+     32
+    ],
+    "evolution.t": [
+     32
+    ],
+    "evolution.x_nom": [
+     32,
+     6
+    ]
+   },
+   "seconds": 10.3
+  },
+  "cruise_events": {
+   "extras": [
+    "dropout"
+   ],
+   "family": "closed",
+   "keys": {
+    "dropout.baseline": [
+     5
+    ],
+    "dropout.greedy_metric": [
+     9
+    ],
+    "dropout.greedy_order": [
+     8
+    ],
+    "dropout.marginal": [
+     8
+    ],
+    "dropout.rank_cost": [
+     8
+    ],
+    "dropout.rank_order": [
+     8
+    ],
+    "dropout.single": [
+     8,
+     5
+    ],
+    "evolution.P": [
+     34,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     34
+    ],
+    "evolution.sigma_rtn": [
+     34,
+     3
+    ],
+    "evolution.sigma_sky": [
+     34
+    ],
+    "evolution.t": [
+     34
+    ],
+    "evolution.x_nom": [
+     34,
+     6
+    ]
+   },
+   "seconds": 11.1
+  },
+  "flyby": {
+   "extras": [
+    "bplane"
+   ],
+   "family": "closed",
+   "keys": {
+    "bplane.R": [
+     3
+    ],
+    "bplane.S": [
+     3
+    ],
+    "bplane.T": [
+     3
+    ],
+    "bplane.cov": [
+     1,
+     3,
+     3
+    ],
+    "bplane.nominal": [
+     3
+    ],
+    "evolution.P": [
+     68,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     68
+    ],
+    "evolution.sigma_rtn": [
+     68,
+     3
+    ],
+    "evolution.sigma_sky": [
+     68
+    ],
+    "evolution.t": [
+     68
+    ],
+    "evolution.x_nom": [
+     68,
+     6
+    ]
+   },
+   "seconds": 55.2
+  },
+  "formation": {
+   "extras": [
+    "dropout"
+   ],
+   "family": "closed",
+   "keys": {
+    "dropout.baseline": [
+     5
+    ],
+    "dropout.greedy_metric": [
+     23
+    ],
+    "dropout.greedy_order": [
+     22
+    ],
+    "dropout.marginal": [
+     22
+    ],
+    "dropout.rank_cost": [
+     22
+    ],
+    "dropout.rank_order": [
+     22
+    ],
+    "dropout.single": [
+     22,
+     5
+    ],
+    "evolution.P": [
+     44,
+     12,
+     12
+    ],
+    "evolution.sigma_los": [
+     44
+    ],
+    "evolution.sigma_rtn": [
+     44,
+     3
+    ],
+    "evolution.sigma_sky": [
+     44
+    ],
+    "evolution.t": [
+     44
+    ],
+    "evolution.x_nom": [
+     44,
+     12
+    ]
+   },
+   "seconds": 29.9
+  },
+  "geo": {
+   "extras": [
+    "dropout"
+   ],
+   "family": "closed",
+   "keys": {
+    "dropout.baseline": [
+     5
+    ],
+    "dropout.greedy_metric": [
+     3
+    ],
+    "dropout.greedy_order": [
+     2
+    ],
+    "dropout.marginal": [
+     2
+    ],
+    "dropout.rank_cost": [
+     2
+    ],
+    "dropout.rank_order": [
+     2
+    ],
+    "dropout.single": [
+     2,
+     5
+    ],
+    "evolution.P": [
+     14,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     14
+    ],
+    "evolution.sigma_rtn": [
+     14,
+     3
+    ],
+    "evolution.sigma_sky": [
+     14
+    ],
+    "evolution.t": [
+     14
+    ],
+    "evolution.x_nom": [
+     14,
+     6
+    ]
+   },
+   "seconds": 18.5
+  },
+  "geo_j2": {
+   "extras": [],
+   "family": "closed",
+   "keys": {
+    "evolution.P": [
+     14,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     14
+    ],
+    "evolution.sigma_rtn": [
+     14,
+     3
+    ],
+    "evolution.sigma_sky": [
+     14
+    ],
+    "evolution.t": [
+     14
+    ],
+    "evolution.x_nom": [
+     14,
+     6
+    ]
+   },
+   "seconds": 20.9
+  },
+  "geo_manoeuvre": {
+   "extras": [],
+   "family": "closed",
+   "keys": {
+    "evolution.P": [
+     14,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     14
+    ],
+    "evolution.sigma_rtn": [
+     14,
+     3
+    ],
+    "evolution.sigma_sky": [
+     14
+    ],
+    "evolution.t": [
+     14
+    ],
+    "evolution.x_nom": [
+     14,
+     6
+    ]
+   },
+   "seconds": 47.0
+  },
+  "kepler": {
+   "extras": [
+    "dropout",
+    "noise_scaling"
+   ],
+   "family": "closed",
+   "keys": {
+    "dropout.baseline": [
+     5
+    ],
+    "dropout.greedy_metric": [
+     21
+    ],
+    "dropout.greedy_order": [
+     20
+    ],
+    "dropout.marginal": [
+     20
+    ],
+    "dropout.rank_cost": [
+     20
+    ],
+    "dropout.rank_order": [
+     20
+    ],
+    "dropout.single": [
+     20,
+     5
+    ],
+    "evolution.P": [
+     60,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     60
+    ],
+    "evolution.sigma_rtn": [
+     60,
+     3
+    ],
+    "evolution.sigma_sky": [
+     60
+    ],
+    "evolution.t": [
+     60
+    ],
+    "evolution.x_nom": [
+     60,
+     6
+    ],
+    "noise_scaling.exponent": [
+     3
+    ],
+    "noise_scaling.metric": [
+     3
+    ]
+   },
+   "seconds": 24.2
+  },
+  "kepler_manoeuvre": {
+   "extras": [
+    "noise_scaling"
+   ],
+   "family": "closed",
+   "keys": {
+    "evolution.P": [
+     60,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     60
+    ],
+    "evolution.sigma_rtn": [
+     60,
+     3
+    ],
+    "evolution.sigma_sky": [
+     60
+    ],
+    "evolution.t": [
+     60
+    ],
+    "evolution.x_nom": [
+     60,
+     6
+    ],
+    "noise_scaling.exponent": [
+     3
+    ],
+    "noise_scaling.metric": [
+     3
+    ]
+   },
+   "seconds": 30.0
+  },
+  "proximity": {
+   "extras": [
+    "dropout"
+   ],
+   "family": "numeric",
+   "keys": {
+    "dropout.baseline": [
+     5
+    ],
+    "dropout.greedy_metric": [
+     25
+    ],
+    "dropout.greedy_order": [
+     24
+    ],
+    "dropout.marginal": [
+     24
+    ],
+    "dropout.rank_cost": [
+     24
+    ],
+    "dropout.rank_order": [
+     24
+    ],
+    "dropout.single": [
+     24,
+     5
+    ],
+    "evolution.P": [
+     40,
+     12,
+     12
+    ],
+    "evolution.sigma_los": [
+     40
+    ],
+    "evolution.sigma_rtn": [
+     40,
+     3
+    ],
+    "evolution.sigma_sky": [
+     40
+    ],
+    "evolution.t": [
+     40
+    ],
+    "evolution.x_nom": [
+     40,
+     12
+    ]
+   },
+   "seconds": 34.0
+  },
+  "proximity_manoeuvres": {
+   "extras": [],
+   "family": "numeric",
+   "keys": {
+    "evolution.P": [
+     40,
+     12,
+     12
+    ],
+    "evolution.sigma_los": [
+     40
+    ],
+    "evolution.sigma_rtn": [
+     40,
+     3
+    ],
+    "evolution.sigma_sky": [
+     40
+    ],
+    "evolution.t": [
+     40
+    ],
+    "evolution.x_nom": [
+     40,
+     12
+    ]
+   },
+   "seconds": 25.8
+  },
+  "shared_bias": {
+   "extras": [],
+   "family": "closed",
+   "keys": {
+    "evolution.P": [
+     24,
+     6,
+     6
+    ],
+    "evolution.sigma_los": [
+     24
+    ],
+    "evolution.sigma_rtn": [
+     24,
+     3
+    ],
+    "evolution.sigma_sky": [
+     24
+    ],
+    "evolution.t": [
+     24
+    ],
+    "evolution.x_nom": [
+     24,
+     6
+    ]
+   },
+   "seconds": 6.0
+  }
+ },
+ "engine": "legacy",
+ "jax": "0.12.0.1",
+ "numpy": "2.5.3",
+ "scipy": "1.18.1"
+}

@@ -1,0 +1,67 @@
+site_name: gogo
+site_description: Fast, differentiable covariance analysis for orbit determination knowledge
+theme:
+  name: material
+  features: [navigation.sections, navigation.top, content.code.copy, toc.follow]
+markdown_extensions:
+  - admonition
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.arithmatex: {generic: true}
+  - pymdownx.highlight
+  - pymdownx.superfences
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+nav:
+  - Home: index.md
+  - Quick start: quickstart.md
+  - For reviewers:
+      - Architecture and code map: architecture.md
+      - "Worked example: one pass": walkthrough.md
+  - Core principles:
+      - The information form: principles/information.md
+      - Continuous models and passes: principles/continuous.md
+      - Weights: principles/weights.md
+      - Biases and nuisance parameters: principles/biases.md
+      - Dynamics and sensitivities: principles/dynamics.md
+      - Numerical propagation backend: principles/numeric.md
+      - Proximity operations around a small body: principles/proximity.md
+      - The redesigned core (in progress): principles/core.md
+      - "Accuracy, the square-root form": principles/accuracy.md
+  - User guide:
+      - "The interface": guide/interface.md
+      - "Reference: the interface": guide/interface-reference.md
+      - Building a scenario: guide/building.md
+      - Recipes: guide/recipes.md
+      - Settings tables (internal): guide/settings.md
+      - Frames and conventions: guide/frames.md
+      - Where things live: guide/where.md
+      - Migrating from the earlier interface: guide/migration.md
+      - Scenario settings: guide/scenario.md
+      - Noise presets: guide/presets.md
+      - Observables and events: guide/observables.md
+      - Visibility and schedule: guide/schedule.md
+      - Knowledge and metrics: guide/metrics.md
+      - Analysis tools: guide/analysis.md
+      - Several bodies: guide/multibody.md
+      - Schedule optimisation: guide/optimiser.md
+      - Manoeuvres, process noise, shared biases: guide/phase5.md
+      - Flybys (patched conic): guide/flybys.md
+      - Plot conventions: guide/plots.md
+  - Examples:
+      - Overview: examples/index.md
+      - Knowledge evolution: examples/knowledge_evolution_demo.md
+      - Missing passes and sweeps: examples/missing_passes_and_sweeps_demo.md
+      - Earth orbiter: examples/earth_orbiter_demo.md
+      - Two spacecraft: examples/formation_demo.md
+      - Schedule optimisation: examples/schedule_optimization_demo.md
+      - Manoeuvres and process noise: examples/manoeuvre_and_process_noise_demo.md
+      - Shared biases: examples/nuisance_parameters_demo.md
+      - A planetary flyby: examples/flyby_demo.md
+      - Orbiting an asteroid: examples/asteroid_demo.md
+      - Apophis flyby sequence: examples/apophis_flyby_demo.md
+  - Reference:
+      - Validation and tests: validation.md
+      - Performance: performance.md
+      - Limits and roadmap: limits.md

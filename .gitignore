@@ -1,0 +1,8 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+site/
+public/
+.ipynb_checkpoints/
+*.egg-info/
+.jax_cache/

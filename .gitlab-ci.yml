@@ -1,0 +1,144 @@
+# GitLab CI for gogo: run the tests, build the documentation, deploy it to GitLab Pages.
+#
+#   test    one parallel job per test file (see the note at the job)
+#   docs    mkdocs build --strict on every pipeline: broken links or a bad nav fail the merge request
+#   deploy  `pages`: builds the site again and publishes it, on the default branch only
+#
+# The example notebooks are NOT executed here: their outputs and figures are stored in examples/*.ipynb and
+# docs/examples/*.md (rebuild them locally with the build scripts and examples/nb2md.py when they change).
+
+# The runner needs to reach the Docker registry and PyPI. On a restricted network set PYTHON_IMAGE to an image from your
+# internal registry and PIP_INDEX_URL to your PyPI mirror (CI/CD variables).
+variables:
+  PYTHON_IMAGE: "python:3.12"
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  JAX_PLATFORMS: "cpu"
+
+default:
+  image: $PYTHON_IMAGE
+  cache:
+    key:
+      files: [pyproject.toml, requirements-docs.txt]
+    paths: [.cache/pip]
+
+stages: [test, docs, deploy]
+
+# Run for merge requests and for the default branch (not twice for a branch with an open merge request).
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# One job per test file, in parallel: the wall-clock time is that of the slowest file (a few minutes) instead of the sum (more
+# than 30 minutes on a small runner). One process per file also avoids a crash inside JAX/XLA compilation seen when all the
+# tests ran in one process ("Fatal Python error: Aborted"). The tests import helpers from each other, hence PYTHONPATH=tests.
+# The JAX compilation cache is kept between pipelines (it saves about a third of the time of a file). A new test file must
+# be added to the matrix: the job `tests:coverage` fails if one is missing.
+tests:
+  stage: test
+  timeout: 45m
+  parallel:
+    matrix:
+      - TEST_FILE:
+          - test_bodies
+          - test_engine_reference
+          - test_flyby
+          - test_j2
+          - test_kepler
+          - test_manoeuvre
+          - test_metrics
+          - test_nuisance
+          - test_numeric
+          - test_observables
+          - test_optimize
+          - test_orbiter
+          - test_phase3
+          - test_presets
+          - test_proximity
+          - test_proximity_arcs
+          - test_settings_docs
+          - test_guide_code
+          - test_frames
+          - test_epoch
+          - test_state
+          - test_smallbody
+          - test_golden
+          - test_core_trajectory
+          - test_core_evolution
+          - test_core_impulses
+          - test_core_proximity
+          - test_core_flyby
+          - test_core_analysis
+          - test_spec
+          - test_results
+          - test_studies
+          - test_core_nominal
+          - test_core_chain
+          - test_core_switch
+          - test_profile
+          - test_reference
+          - test_rtn
+          - test_scenario
+          - test_visibility
+  variables:
+    JAX_COMPILATION_CACHE_DIR: "$CI_PROJECT_DIR/.cache/jax"
+    JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.2"
+  cache:
+    - key:
+        files: [pyproject.toml]
+      paths: [.cache/pip]
+    - key: "jax-$CI_JOB_NAME_SLUG"
+      paths: [.cache/jax]
+  before_script:
+    - python -m pip install -e ".[test,plots]"
+    - python -c "import jax; print('jax', jax.__version__, jax.devices())"
+  script:
+    - mkdir -p reports
+    - PYTHONPATH=.:tests python -m pytest -q -p no:cacheprovider "tests/$TEST_FILE.py" --junitxml="reports/$TEST_FILE.xml"
+  artifacts:
+    when: always
+    expire_in: 2 weeks
+    reports:
+      junit: reports/*.xml
+
+tests:coverage:
+  stage: test
+  cache: []
+  script:
+    - |
+      status=0
+      for f in tests/test_*.py; do
+        name=$(basename "$f" .py)
+        grep -q "^ *- $name$" .gitlab-ci.yml || { echo "$name is not in the test matrix of .gitlab-ci.yml"; status=1; }
+      done
+      exit $status
+
+docs:
+  stage: docs
+  before_script:
+    - python -m pip install -r requirements-docs.txt
+  script:
+    - python -m mkdocs --version
+    - python -m mkdocs build --strict -d public
+  artifacts:
+    expire_in: 1 week
+    paths: [public]
+
+# GitLab Pages: the job must be called `pages` and publish `public/`. The site is at https://<namespace>.<pages domain>/<project>/
+# (project settings: Deploy > Pages).
+pages:
+  stage: deploy
+  needs: [tests, tests:coverage]
+  before_script:
+    - python -m pip install -r requirements-docs.txt
+  script:
+    - python -m mkdocs --version
+    - python -m mkdocs build --strict -d public
+  artifacts:
+    paths: [public]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
