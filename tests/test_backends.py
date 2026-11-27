@@ -44,7 +44,8 @@ def test_conformance(case):
     d = b.describe()
     centre = d.state[0].centre
     want = dbep.StateRequest((dbep.SliceRequest("r", centre=centre, axes="ICRF", unit="km"), dbep.SliceRequest("v", centre=centre, axes="ICRF", unit="km/s")))
-    dbep.check(dbep.Requires("orbital/1", level=2, roles=("position", "velocity"), state=want, dense=True, controls=("dv",)), d)
+    dbep.check(dbep.Requires("orbital/1", level=2, roles=("position", "velocity"), state=want, dense=True, controls=("dv",),
+                             control_frames=(("dv", "ICRF"),)), d)                  # gogo's impulses are inertial (ICRF after the input rotation)
     dbep.check_meta(b, z, DV, T0, dt, {})
     errs = dbep.check_step_jacobians(b, z, DV, T0, dt, {})
     assert errs["t"] == 0.0                                            # autonomous: the time block is an exact zero

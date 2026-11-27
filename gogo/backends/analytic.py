@@ -17,7 +17,8 @@ Conventions (DBE-P orbital/1):
     propagates an ICRF state as it is; KeplerJ2 needs its pole along z, which is the equatorial (ICRF) z axis.
   * time `t` in TDB seconds past J2000. The segments are autonomous, so `J["t"]` is zero natively; it is non-zero once a moving centre is
     converted (`dbep.Converted`, through `GogoEphemeris`).
-  * control `dv` (3,) km/s, ICRF, applied at the start of the step.
+  * control `dv` (3,) km/s, ICRF (declared: `Control.frame`, DBE-P 0.7), applied at the start of the step. gogo's impulses are inertial
+    (equatorial or ecliptic axes, rotated to ICRF when the model is built).
   * parameter `gm:<CENTRE>` [km^3/s^2] when the segment has a `mu`; differentiated only if asked (`differentiate=`), since gogo does not estimate GMs.
   * dense output is exact: the segment is evaluated at each epoch, so there is no interpolation error and `dense` at t + dt equals the step.
 
