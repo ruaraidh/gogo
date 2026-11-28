@@ -1,6 +1,6 @@
 # gogo: becoming a DBE-P consumer
 
-Status: plan, revised 2026-11-27 (supersedes the starter-kit version). Depends on `dbep` 0.6.1 (protocol `DBE-P/0.6`) and, from G3 on, on
+Status: plan, revised 2026-11-27 (supersedes the starter-kit version). Depends on `dbep` 0.8.0 (protocol `DBE-P/0.8`) and, from G3 on, on
 didi steps 1 to 4 (`didi/MIGRATION.md`).
 
 ## Aim
