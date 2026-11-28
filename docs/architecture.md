@@ -65,7 +65,7 @@ differentiable). **Outside it** the code is ordinary numpy and Python: settings,
 
 Two facts that are easy to miss:
 
-- `core/` is independent of `reference.py` **in computation**, not in **construction**: [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L360-389) calls
+- `core/` is independent of `reference.py` **in computation**, not in **construction**: [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L405-434) calls
   `build_model` (numpy, reference classes) and converts the result with [`sources_from_reference`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L100-120). The sensitivities,
   quadrature and linear algebra never touch the reference.
 - `scenario.py` re-exports everything in `settings.py` and `schedule.py`, so `gogo.scenario.X` and `gogo.settings.X` are the same object.
@@ -105,7 +105,7 @@ selected with `engine="reference"` in [`evolution`](https://gitlab.esa.int/Ruara
 
 ## 4. The data objects
 
-**Settings** (internal; the interface of `gogo/spec.py` lowers to them: [`Scenario`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/settings.py#L434-685)) are what the engine reads. They contain no arrays and no behaviour, only values, and a variant
+**Settings** (internal; the interface of `gogo/spec.py` lowers to them: [`Scenario`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/settings.py#L439-690)) are what the engine reads. They contain no arrays and no behaviour, only values, and a variant
 of a study is one `dataclasses.replace` away (`Scenario.drop`, `Scenario.degrade`).
 
 **Reference objects.** [`Pass`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L600-634) is one tracking window of one observable: `station, observable, a, b, sigma, dt_ref, sigma_bias,
@@ -130,7 +130,7 @@ p = \big[\;\underbrace{x_1,\dots,x_N}_{6N\ \text{epoch states}},\;\underbrace{\D
 \]
 
 and `n = len(p)`. With the numerical backend the layout is `[x0 (6), dynamic parameters θ (k), shared-bias slots]` for one body. This
-layout is built in [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L360-389); the dimension `n` is the width of every row block in the engine.
+layout is built in [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L405-434); the dimension `n` is the width of every row block in the engine.
 
 ---
 
@@ -328,17 +328,17 @@ weight profile is \(\sin^2 e\) of the nominal geometry, peak-normalised ([`eleva
 
 \(N\) bodies are \(N\) independent arcs, coupled only by the measurements (links to the ground and between bodies) and the prior, so the state is \(6N\) and the information
 \(6N\times6N\); a pair observable takes two body states and fills the two \(6\)-blocks of \(\partial h/\partial x\) ([`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-106), [`h_isl_range`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L135-137)). An **estimated manoeuvre** is an impulsive
-\(\Delta v\) at a known time, appended to \(p\) with the prior of its execution error; after it the arc restarts from the state at that time ([`Trajectory.at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L249-268)).
-Random accelerations are lumped into velocity impulses on a grid ([`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L360-389)). **Shared biases** (one per group of passes) are further parameters
+\(\Delta v\) at a known time, appended to \(p\) with the prior of its execution error; after it the arc restarts from the state at that time ([`Trajectory.at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L252-271)).
+Random accelerations are lumped into velocity impulses on a grid ([`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L405-434)). **Shared biases** (one per group of passes) are further parameters
 \(p[\text{bias\_base}+\text{group}\cdot\text{bias\_dim}+\text{component}]\), so repeating passes cannot average them away. Guide: [Phase 5](guide/phase5.md).
 
 ### 6.12 Flybys: patched conic and the B-plane
 
-The state is continuous through the encounter: heliocentric arc to a fixed patch epoch \(t_\text{in}\), planetocentric hyperbola to \(t_\text{out}\), heliocentric arc again ([`Trajectory.at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L249-268)); \(\Phi\) is
+The state is continuous through the encounter: heliocentric arc to a fixed patch epoch \(t_\text{in}\), planetocentric hyperbola to \(t_\text{out}\), heliocentric arc again ([`Trajectory.at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L252-271)); \(\Phi\) is
 the chain of the three two-body maps, obtained by differentiating the composed function. The **B-plane** coordinates \((B\cdot T,\,B\cdot R)\) and the time of periapsis of the planetocentric
-hyperbola are a differentiable function of the parameters ([`bplane`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L77-87)), so their covariance is \(P_B=J_B P_q J_B^\top\) ([`bplane_knowledge`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L236-240)). The amplification of the planetocentric arc
-is its \(6\times6\) map ([`amplification`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L264-268)), and [`linearity_check`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L292-302) pushes a Monte Carlo through the non-linear map and compares with the linear covariance (nonlinearity index, impact fraction).
-Mission design from \(v_\infty\), approach direction and B-plane aim: [`design`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L112-121). Guide: [Flybys](guide/flybys.md).
+hyperbola are a differentiable function of the parameters ([`bplane`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L78-88)), so their covariance is \(P_B=J_B P_q J_B^\top\) ([`bplane_knowledge`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L237-241)). The amplification of the planetocentric arc
+is its \(6\times6\) map ([`amplification`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L265-269)), and [`linearity_check`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L293-303) pushes a Monte Carlo through the non-linear map and compares with the linear covariance (nonlinearity index, impact fraction).
+Mission design from \(v_\infty\), approach direction and B-plane aim: [`design`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L113-122). Guide: [Flybys](guide/flybys.md).
 
 *References.* The B-plane: Kizner (1961). Patched conics: Battin (1999).
 
