@@ -3,7 +3,7 @@ name = "gogo"
 version = "0.0.1"
 description = "Fast, differentiable covariance analysis for deep-space orbit determination knowledge"
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy", "jax", "dbep @ git+https://github.com/ruaraidh/dbep.git@36013d3e654502cc12afd949dba8636dabd8f221"]   # dbep 0.7.1 (DBE-P/0.7); not on PyPI
+dependencies = ["numpy", "scipy", "jax", "dbep @ git+https://github.com/ruaraidh/dbep.git@a2b1b724534dc400eedaeb83f715b08c10ec5ff6"]   # dbep 0.8.0 (DBE-P/0.8); not on PyPI
 
 [project.optional-dependencies]
 test = ["pytest", "mpmath"]
