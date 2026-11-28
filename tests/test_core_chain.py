@@ -162,7 +162,7 @@ def check_against_oracle(iscn, times, tol=1e-6):
     npar_man = 3                                                                        # the execution error per axis
     S = np.asarray(tr.scale)
     S = np.diag(S) if S.ndim == 1 else S
-    from gogo.core.compile import reported_rotation
+    from gogo.frames import reported_rotation
     M = reported_rotation(low)
     M6 = np.eye(6) if M is None else np.kron(np.eye(2), M)                               # the oracle integrates in ecliptic axes (the model: ICRF)
     for t in times:

@@ -15,10 +15,10 @@ _CACHE: dict = {}
 
 
 def _to_ecliptic(model):
-    """The removed engine worked in heliocentric ecliptic axes, as the reference solver still does. Since step G1b a heliocentric core model computes
-    in ICRF axes (its parameters stay ecliptic); this is the rotation r_ecl = M r_icrf of its state-like outputs, or None for other models."""
+    """The removed engine worked in heliocentric ecliptic axes, as the reference solver still does. The core computes in ICRF axes (parameters
+    included); this is the rotation r_ecl = M r_icrf of its state-like outputs for a heliocentric model, or None for other models."""
     g = model.geometry
-    if g.kind != "kepler" or g.axes != "icrf":
+    if g.kind != "kepler":
         return None
     from gogo.core.dynamics import ecliptic_from_equatorial
     return ecliptic_from_equatorial(g.eps)

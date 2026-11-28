@@ -163,7 +163,7 @@ def oracle(scn, t_query):
 def _reported(scn):
     """(6, 6): the trajectory's states in the reported (ecliptic) axes. A heliocentric model computes in ICRF since step G1b; the oracles of these
     tests integrate in ecliptic axes."""
-    from gogo.core.compile import reported_rotation
+    from gogo.frames import reported_rotation
     M = reported_rotation(scn)
     return np.eye(6) if M is None else np.kron(np.eye(2), M)
 

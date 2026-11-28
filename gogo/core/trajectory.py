@@ -132,11 +132,6 @@ class Chain:
     arrive: int | None = None
     bounds: tuple = ()
     segments: tuple = ()
-    axes: tuple = ()          # row-major 3 x 3 rotation from the parameters' axes to the model axes (empty: none), applied to the epoch state
-                              # and the impulses: a heliocentric model in ICRF keeps its parameters in ecliptic axes (step G1b)
-
-    def _rotation(self):
-        return None if not self.axes else jnp.asarray(self.axes, float).reshape(3, 3)
 
     def boundary_list(self):
         """The boundaries of a plain chain in time order, as (first parameter of the impulse or None for a patch, index into `t_imp`)."""
@@ -205,10 +200,8 @@ class Trajectory:
     def _own_arcs(self, ch, p):
         """(t_arc (m+1,), x_arc (m+1, 6), psi_arc (m+1, 6, n)) of a plain chain."""
         n = p.shape[0]
-        R = ch._rotation()
-        R6 = jnp.eye(6) if R is None else jnp.kron(jnp.eye(2), R)
-        x = R6 @ p[ch.i0:ch.i0 + 6]
-        psi = jnp.zeros((6, n)).at[:, ch.i0:ch.i0 + 6].set(R6)
+        x = p[ch.i0:ch.i0 + 6]
+        psi = jnp.zeros((6, n)).at[:, ch.i0:ch.i0 + 6].set(jnp.eye(6))
         ts, xs, ps, tp = [jnp.zeros(())], [x], [psi], jnp.zeros(())
         segs = ch.arc_segments()
         for a, (j0, k) in enumerate(ch.boundary_list()):
@@ -216,9 +209,8 @@ class Trajectory:
             x, Phi = backend.arc_transition(segs[a], x, self.t_epoch + tp, tk - tp)        # every arc's back-end: heliocentric in and out
             psi = Phi @ psi
             if j0 is not None:
-                Rv = jnp.eye(3) if R is None else R
-                x = x.at[3:].add(Rv @ p[j0:j0 + 3])
-                psi = psi.at[3:, j0:j0 + 3].add(Rv)
+                x = x.at[3:].add(p[j0:j0 + 3])
+                psi = psi.at[3:, j0:j0 + 3].add(jnp.eye(3))
             ts.append(tk), xs.append(x), ps.append(psi)
             tp = tk
         return jnp.stack(ts), jnp.stack(xs), jnp.stack(ps)
@@ -289,10 +281,7 @@ class Trajectory:
 
     # ---------------------------------------------------------------------------------------------------- the state as a function of p
     def _plain_state(self, ch, t, p):
-        R = ch._rotation()
         x, tp, xa, ta = p[ch.i0:ch.i0 + 6], jnp.zeros(()), [], []
-        if R is not None:
-            x = jnp.kron(jnp.eye(2), R) @ x
         xa.append(x), ta.append(tp)
         segs = ch.arc_segments()
         for a, (j0, k) in enumerate(ch.boundary_list()):
@@ -301,7 +290,7 @@ class Trajectory:
             if segs[a + 1] is not segs[a]:
                 x = x + _offset(segs[a], tk) - _offset(segs[a + 1], tk)
             if j0 is not None:
-                x = x.at[3:].add(p[j0:j0 + 3] if R is None else R @ p[j0:j0 + 3])
+                x = x.at[3:].add(p[j0:j0 + 3])
             xa.append(x), ta.append(tk)
             tp = tk
         ta_, xa_ = jnp.stack(ta), jnp.stack(xa)
