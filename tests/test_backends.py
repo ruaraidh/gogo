@@ -143,3 +143,26 @@ def test_gogo_environment_passes_the_environment_checks():
     M = np.asarray(ecliptic_from_equatorial(np.radians(OBLIQUITY_J2000_DEG))).T                   # r_icrf = M r_ecl
     got = np.asarray(env.pose(dbep.Frame("EARTH"), dbep.Frame("SUN"), T0).offset)
     assert np.max(np.abs(got - np.concatenate([M @ np.asarray(r), M @ np.asarray(v)]))) < 1e-6
+
+
+def test_geometry_takes_its_models_from_the_environment():
+    """The core's geometry (stations, Earth, flyby planet) comes from the scenario's DBE-P environment (BODY:EARTH, EARTH, PLANET) and equals
+    gogo's closed forms: the station on the rotating Earth (`station_state`) and the Earth's and the planet's Kepler orbits rotated to ICRF.
+    Times go through TDB seconds past J2000 (about 1.2e-7 s resolution in 2030), so the agreement is to that rounding."""
+    from gogo.core import backend
+    from gogo.core.dynamics import earth_state
+    from gogo.core.geometry import Geometry, station_state
+    t_epoch = 9.47e8
+    earth = (1.495978707e8, 0.0167, np.radians(102.9), np.radians(100.0), MU_SUN)
+    env = backend.environment(VENUS, earth, t_epoch)
+    g = Geometry([0.7, -0.5], [0.3, 2.0], [6378.137, 6371.0], env=env, t_epoch=t_epoch, kind="kepler", has_planet=True)
+    M = np.asarray(ecliptic_from_equatorial(np.radians(OBLIQUITY_J2000_DEG))).T
+    for t in (0.0, 3600.0, 5.3e5):
+        lc = g.link_context(jnp.asarray(t), 0, 1)
+        re, ve = (M @ np.asarray(a) for a in earth_state(t, *earth))
+        for st, (r, v) in ((0, (lc.rs1, lc.vs1)), (1, (lc.rs2, lc.vs2))):
+            rs, vs = (np.asarray(a) for a in station_state(t, g.lat[st], g.lon0[st], g.radius[st]))
+            assert np.max(np.abs(np.asarray(r) - (re + rs))) < 1e-5 and np.max(np.abs(np.asarray(v) - (ve + vs))) < 1e-9
+        rp, vp = (M @ np.asarray(a) for a in planet_state(t, jnp.asarray(VENUS)))
+        assert np.max(np.abs(np.asarray(lc.rt) - rp)) < 1e-5 and np.max(np.abs(np.asarray(lc.vt) - vp)) < 1e-9
+    assert backend.environment(VENUS, earth, t_epoch) is env                       # one instance per set of models: compiled code is shared

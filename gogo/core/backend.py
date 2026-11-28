@@ -43,3 +43,22 @@ def arc_transition(segment, x, t_start, dt):
     """(state at t_start + dt, J["z"]) of the segment's back-end, from the state x at t_start [TDB s past J2000]."""
     res = for_segment(segment).step(x, {}, t_start, dt, {})
     return res.z, res.J["z"]
+
+
+# ------------------------------------------------------------------------------------------------- the environment (DBE-P 0.9, section 8.7)
+_env_factory = None
+
+
+def register_environment(factory) -> None:
+    """Set the function (planet, earth, t_epoch) -> DBE-P environment of the models the geometry uses (the Earth's orbit and rotation, the flyby
+    planet), the same models as the back-ends'. The core holds no ephemeris or orientation model of its own."""
+    global _env_factory
+    _env_factory = factory
+
+
+def environment(planet=None, earth=None, t_epoch: float = 0.0):
+    """The environment of the given models (`planet`, `earth`: element tuples or None; `t_epoch`: TDB s past J2000 they are referred to)."""
+    if _env_factory is None:
+        raise RuntimeError("no DBE-P environment factory is registered: import gogo (it registers gogo.backends)")
+    return _env_factory(None if planet is None else tuple(float(x) for x in planet), None if earth is None else tuple(float(x) for x in earth),
+                        float(t_epoch))
