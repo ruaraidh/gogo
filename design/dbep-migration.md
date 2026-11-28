@@ -1,6 +1,6 @@
 # gogo: becoming a DBE-P consumer
 
-Status: plan, revised 2026-11-27 (supersedes the starter-kit version). Depends on `dbep` 0.8.0 (protocol `DBE-P/0.8`) and, from G3 on, on
+Status: plan, revised 2026-11-27 (supersedes the starter-kit version). Depends on `dbep` 0.9.0 (protocol `DBE-P/0.9`) and, from G3 on, on
 didi steps 1 to 4 (`didi/MIGRATION.md`).
 
 ## Aim
@@ -77,7 +77,7 @@ orientation model is an open DBE-P question (didi already has IAU models with th
 ## Progress
 
 - **G0 done (2026-11-27).** `gogo/backends/analytic.py`: `SegmentBackend` (any segment with `propagate(x, dt)`: cruise, Kepler, KeplerJ2,
-  Planetocentric; impulse `dv` at the start; `gm:<CENTRE>` differentiated on request; exact dense output; level 2), `GogoEphemeris` (gogo's planet
+  Planetocentric; impulse `dv` at the start; `gm:<CENTRE>` differentiated on request; exact dense output; level 2), `GogoEnvironment` (gogo's planet
   elements as a DBE-P ephemeris, ecliptic rotated to ICRF, the Sun taken as the SSB) and `analytic_backend` (native, or `dbep.Converted` for another
   centre). `tests/test_backends.py`, 18 tests: the full conformance suite (meta, Jacobians, dense, chaining) on every segment type at a 2030 epoch
   with dbep's default tolerances; the step equals the chain's `transition` to 1e-12; the flyby arc converted to the Sun equals gogo's own
@@ -90,16 +90,23 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   chain's own boundary rules. Measured before the change: computing every DBE-P block where only `J["z"]` is used costs nothing under jit
   (warm evolution 0.8 to 1.0 times, identical numbers). `tests/test_dbep_consumer.py`: the chain asks the registered back-ends, a back-end
   with an RTN impulse is refused, and observation Jacobians equal finite differences of the whole pipeline (Kepler, impulses, flyby; a 0.1 %
-  error in the transition matrices is caught). Next (G1b): the patches through `dbep.Converted` with `GogoEphemeris`, the epoch rule for
+  error in the transition matrices is caught). Next (G1b): the patches through `dbep.Converted` with `GogoEnvironment`, the epoch rule for
   manoeuvre times, the registry bound to descriptor names.
 - **G1b (2026-11-27).** Heliocentric Kepler and flyby models compute in ICRF axes (decision 3): their parameters (epoch state, prior,
   manoeuvres) stay in heliocentric ecliptic axes and the chain rotates them once (`Chain.axes`); geometry, planet offsets and the B-plane pole
   follow; results (covariances, nominal states, B-plane vectors, amplification) are reported in ecliptic axes as before
   (`compile.reported_rotation`). The planetocentric arc of a flyby is requested heliocentric (`gogo.backends.chain_backend`: `dbep.Converted`
-  with `GogoEphemeris`), so the chain does no frame arithmetic at patches; `Trajectory.state`, the independent reference composition, keeps
+  with `GogoEnvironment`), so the chain does no frame arithmetic at patches; `Trajectory.state`, the independent reference composition, keeps
   its own. Angle observables are taken in the model axes, so they are right ascension and declination in heliocentric scenarios now (one sigma
   for both components: the knowledge is unchanged). All golden cases pass at their tolerances. Proximity scenarios stay ecliptic until stage 2.
   The epoch rule (G4) and the binding of back-end parameter names (G2) moved to the steps that need them.
+
+- **DBE-P 0.9, step 3a (2026-11-28).** gogo on dbep 0.9.0 (`docs/design-frames-and-environment.md` in dbep, step 3 of its order of work, part 1
+  of 3). `GogoEnvironment` (`gogo/backends/analytic.py`) replaces `GogoEphemeris`: gogo's planet model (and optionally its Earth) as a DBE-P
+  environment over `dbep.TreeEnvironment`, the Sun at the SSB, id `gogo-kepler-planets`; it passes `dbep.check_environment`. No numbers move
+  (golden, consumer, back-end and flyby tests unchanged). Found: gogo's `OBLIQUITY_J2000_DEG` (23.4392911) is the IAU 84381.448" rounded,
+  1.9e-10 rad (about 29 m at 1 AU) from `dbep.OBLIQUITY_J2000`; fixed in part 2 (the core in ICRF, one obliquity). Next: part 2, then part 3
+  (geometry through `dbep.transform` with the environment).
 
 ## Acceptance for every step
 

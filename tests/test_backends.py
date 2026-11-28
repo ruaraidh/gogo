@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 import dbep
-from gogo.backends import GogoEphemeris, SegmentBackend, analytic_backend
+from gogo.backends import GogoEnvironment, SegmentBackend, analytic_backend
 from gogo.core.dynamics import ecliptic_from_equatorial, kepler_iterations, planet_state
 from gogo.core.trajectory import Cruise, Kepler, KeplerJ2, Planetocentric, transition
 from gogo.frames import OBLIQUITY_J2000_DEG
@@ -80,7 +80,7 @@ def test_flyby_arc_converted_to_the_sun():
     """Planetocentric arc requested heliocentric: Converted with gogo's planet model. The state equals gogo's own heliocentric state (planet-centred
     state plus the planet's ecliptic offset), rotated to ICRF; the time terms of the moving planet pass the finite-difference check."""
     t_ref = T0 - 10 * 86400.0
-    eph = GogoEphemeris({"VENUS": VENUS}, t_ref)
+    eph = GogoEnvironment({"VENUS": VENUS}, t_ref)
     want = dbep.StateRequest((dbep.SliceRequest("r", centre="SUN", axes="ICRF"), dbep.SliceRequest("v", centre="SUN", axes="ICRF")))
     b = analytic_backend(Planetocentric(MU_VENUS, 25, VENUS), "VENUS", state=want, ephemeris=eph)
     dbep.check(dbep.Requires("orbital/1", level=2, state=want, dense=True), b.describe())
@@ -111,7 +111,7 @@ def test_refusals():
         analytic_backend(seg, "EARTH", state=dbep.StateRequest((dbep.SliceRequest("r", centre="SUN"),)))
     with pytest.raises(dbep.DBEPUnsupported):                          # a centre the ephemeris does not have
         analytic_backend(seg, "EARTH", state=dbep.StateRequest((dbep.SliceRequest("r", centre="MARS"), dbep.SliceRequest("v", centre="MARS"))),
-                         ephemeris=GogoEphemeris({"VENUS": VENUS}))
+                         ephemeris=GogoEnvironment({"VENUS": VENUS}))
     for sl in ((dbep.SliceRequest("r", axes="ECLIPJ2000"),), (dbep.SliceRequest("v", unit="m/s"),), (dbep.SliceRequest("m"),)):
         with pytest.raises(dbep.DBEPUnsupported):
             SegmentBackend(seg, "EARTH", state=dbep.StateRequest(sl))
@@ -124,3 +124,23 @@ def test_results_leave_jit():
     z = CASES["kepler_geo"][1]
     out = jax.jit(lambda zz: b.step(zz, DV, T0, 3600.0, {}))(z)
     assert np.allclose(np.asarray(out.z), np.asarray(b.step(z, DV, T0, 3600.0, {}).z), rtol=1e-14, atol=0)
+
+
+def test_gogo_environment_passes_the_environment_checks():
+    """gogo's planet model as a DBE-P 0.9 environment: composition, inverse, velocities against finite differences (dbep.check_environment);
+    the Sun is the SSB; an unknown body is refused; the Earth equals gogo's ecliptic Earth rotated with gogo's obliquity.
+    gogo's OBLIQUITY_J2000_DEG (23.4392911) is the IAU value 84381.448" rounded: 1.9e-10 rad below dbep.OBLIQUITY_J2000, about 29 m at 1 AU. The
+    environment keeps gogo's value until gogo's frames use dbep's constant (design/dbep-migration.md, the core in ICRF)."""
+    earth = (1.495978707e8, 0.0167, np.radians(102.9), np.radians(100.0), MU_SUN)
+    env = GogoEnvironment({"VENUS": VENUS}, T0 - 10 * 86400.0, earth=earth)
+    frames = [dbep.Frame("SSB"), dbep.Frame("VENUS", "ECLIPJ2000"), dbep.Frame("EARTH"), dbep.Frame("SUN", "ECLIPJ2000")]
+    dbep.check_environment(env, frames, T0)
+    assert np.max(np.abs(np.asarray(env.pose(dbep.Frame("SUN"), dbep.Frame("SSB"), T0).offset))) == 0.0
+    with pytest.raises(KeyError):
+        env.pose(dbep.Frame("MARS"), dbep.Frame("SUN"), T0)
+    assert abs(dbep.OBLIQUITY_J2000 - np.radians(OBLIQUITY_J2000_DEG) - 1.94e-10) < 1e-12        # the rounding, to be removed
+    from gogo.core.dynamics import earth_state
+    r, v = earth_state(T0 - (T0 - 10 * 86400.0), *earth)
+    M = np.asarray(ecliptic_from_equatorial(np.radians(OBLIQUITY_J2000_DEG))).T                   # r_icrf = M r_ecl
+    got = np.asarray(env.pose(dbep.Frame("EARTH"), dbep.Frame("SUN"), T0).offset)
+    assert np.max(np.abs(got - np.concatenate([M @ np.asarray(r), M @ np.asarray(v)]))) < 1e-6
