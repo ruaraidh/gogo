@@ -20,6 +20,19 @@ from dataclasses import replace as _replace
 from states import proximity_pair, prox_scenario, a_station, a_tracking_preset, an_accel_noise
 
 
+def icrf(x):
+    """A heliocentric or relative state of the proximity description (ecliptic axes) in the model's ICRF axes (the core works in ICRF)."""
+    from gogo import frames
+    R = frames.obliquity_matrix(np.radians(frames.OBLIQUITY_J2000_DEG)).T
+    x = np.asarray(x, float)
+    return np.concatenate([R @ x[:3], R @ x[3:]])
+
+
+def icrf_inv(v):
+    from gogo import frames
+    return frames.obliquity_matrix(np.radians(frames.OBLIQUITY_J2000_DEG)) @ np.asarray(v, float)
+
+
 def W(scn, **kw):
     """Scenario with spacecraft-level fields (manoeuvres, accel_noise) replaced."""
     return scn.with_spacecraft("spacecraft", **kw)
@@ -45,7 +58,7 @@ def full():
 def test_scenario_carrier_places_both_bodies_at_the_body_state():
     s = scenario()
     base = E.model_from_scenario(X.geometry_scenario(s))
-    xa = X.body_state(AST_V)
+    xa = icrf(X.body_state(AST_V))
     assert s.n_bodies == 2
     assert np.abs(np.asarray(base.p_nom[:6]) - xa).max() < 1e-6 * np.abs(xa).max()      # frame round trip
     assert np.abs(np.asarray(base.p_nom[6:12]) - xa).max() < 1e-6 * np.abs(xa).max()
@@ -75,7 +88,7 @@ def test_relative_arc_state_and_sensitivities_against_independent_dop853(full):
     from scipy.integrate import solve_ivp
     s, m, _ = full
     ast = AST_V
-    xr, xa = X.relative_state(ast), X.body_state(ast)
+    xr, xa = icrf(X.relative_state(ast)), icrf(X.body_state(ast))          # the model's axes: the independent integration runs in them too
     k_srp = ast.area_to_mass_m2kg * 4.56e-6 * 1e-3 * ref.AU ** 2
 
     def run(x0, gm, cr, t):
@@ -110,17 +123,19 @@ def test_relative_arc_state_and_sensitivities_against_independent_dop853(full):
 def test_heliocentric_state_is_body_plus_relative_and_columns(full):
     s, m, _ = full
     t = 7.7 * DAY
-    x = np.asarray(E.spacecraft_state(m, t, m.p_nom))
-    xa = X.body_state(AST_V)
+    x = np.asarray(m.trajectory.state(t, m.p_nom))                                          # the model's states: ICRF
+    xa = icrf(X.body_state(AST_V))
     ka = np.concatenate([np.asarray(a) for a in D.kepler_propagate(jnp.asarray(xa[:3]), jnp.asarray(xa[3:]), t, ref.MU_SUN, 40)])
     assert np.abs(x[6:] - ka).max() < 1e-6                                                    # km, km/s
     rel, _ = N.interpolate(m.trajectory.caches[0], t)
     assert np.abs((x[:6] - x[6:]) - np.asarray(rel)).max() < 1e-7
-    J = np.asarray(jax.jacfwd(E.spacecraft_state, argnums=2)(m, t, m.p_nom))                 # (12, n)
+    J = np.asarray(jax.jacfwd(lambda p: m.trajectory.state(t, p))(m.p_nom))                    # (12, n)
     assert J.shape == (12, 14)
     assert np.abs(J[:6, 8:14] - J[6:, 8:14]).max() == 0                                      # the body state moves both
     assert np.abs(J[6:, :8]).max() == 0                                                      # the body does not depend on the relative arc
     assert np.abs(J[:6, :6] - np.asarray(N.interpolate(m.trajectory.caches[0], t)[1])[:, :6]).max() < 1e-12
+    x_ecl = np.asarray(E.spacecraft_state(m, t, m.p_nom))                                     # reported (ecliptic) by the test adapter
+    assert np.abs(x_ecl[6:] - np.concatenate([icrf_inv(ka[:3]), icrf_inv(ka[3:])])).max() < 1e-6
 
 
 def test_lidar_and_optical_separate_relative_state_and_learn_gm_and_cr(full):
