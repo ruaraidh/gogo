@@ -129,8 +129,7 @@ def test_results_leave_jit():
 def test_gogo_environment_passes_the_environment_checks():
     """gogo's planet model as a DBE-P 0.9 environment: composition, inverse, velocities against finite differences (dbep.check_environment);
     the Sun is the SSB; an unknown body is refused; the Earth equals gogo's ecliptic Earth rotated with gogo's obliquity.
-    gogo's OBLIQUITY_J2000_DEG (23.4392911) is the IAU value 84381.448" rounded: 1.9e-10 rad below dbep.OBLIQUITY_J2000, about 29 m at 1 AU. The
-    environment keeps gogo's value until gogo's frames use dbep's constant (design/dbep-migration.md, the core in ICRF)."""
+    gogo's obliquity is dbep's (the J2000 value 84381.448", which defines ECLIPJ2000): one rotation for gogo and its back-ends."""
     earth = (1.495978707e8, 0.0167, np.radians(102.9), np.radians(100.0), MU_SUN)
     env = GogoEnvironment({"VENUS": VENUS}, T0 - 10 * 86400.0, earth=earth)
     frames = [dbep.Frame("SSB"), dbep.Frame("VENUS", "ECLIPJ2000"), dbep.Frame("EARTH"), dbep.Frame("SUN", "ECLIPJ2000")]
@@ -138,7 +137,7 @@ def test_gogo_environment_passes_the_environment_checks():
     assert np.max(np.abs(np.asarray(env.pose(dbep.Frame("SUN"), dbep.Frame("SSB"), T0).offset))) == 0.0
     with pytest.raises(KeyError):
         env.pose(dbep.Frame("MARS"), dbep.Frame("SUN"), T0)
-    assert abs(dbep.OBLIQUITY_J2000 - np.radians(OBLIQUITY_J2000_DEG) - 1.94e-10) < 1e-12        # the rounding, to be removed
+    assert abs(dbep.OBLIQUITY_J2000 - np.radians(OBLIQUITY_J2000_DEG)) < 1e-16
     from gogo.core.dynamics import earth_state
     r, v = earth_state(T0 - (T0 - 10 * 86400.0), *earth)
     M = np.asarray(ecliptic_from_equatorial(np.radians(OBLIQUITY_J2000_DEG))).T                   # r_icrf = M r_ecl

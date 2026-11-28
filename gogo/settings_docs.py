@@ -51,7 +51,7 @@ FIELD_DOCS = {
         "e": "Eccentricity of the Earth's orbit.",
         "varpi_deg": "Longitude of perihelion [deg], ecliptic.",
         "lam0_deg": "Mean longitude at the start epoch [deg], ecliptic; None: computed from the start epoch (Standish mean elements).",
-        "obliquity_deg": "Obliquity of the ecliptic [deg]: the rotation between the equatorial and the ecliptic axes.",
+        "obliquity_deg": "Obliquity of the ecliptic [deg]: the rotation between the equatorial and the ecliptic axes. Fixed at the J2000 mean obliquity, 84381.448 arcsec (any other value is refused): it defines the ecliptic axes that gogo and its back-ends share.",
     },
     "StationSettings": {
         "name": "Name of the station, unique in the scenario: tracking entries and events refer to it.",

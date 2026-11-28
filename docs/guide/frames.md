@@ -40,7 +40,7 @@ A frame is an **origin** and a set of **axes**, two separate words: `origin` is 
 * **Axes:** x: towards the J2000 mean vernal equinox (the same direction as the equatorial x); z: normal to the J2000 mean ecliptic, towards ecliptic north; y = z × x (completes the right-handed set)
 * **Used for:** The ecliptic axes with the origin at the Earth: the Earth's motion about the Sun is described in the heliocentric version.
 
-The equatorial and the ecliptic axes share the x axis; the ecliptic axes are the equatorial ones rotated about x by the obliquity $\varepsilon$ (`Earth(obliquity_deg=...)`, 23.4392911 degrees):
+The equatorial and the ecliptic axes share the x axis; the ecliptic axes are the equatorial ones rotated about x by the obliquity $\varepsilon$, fixed at the J2000 mean obliquity 84381.448 arcsec (23.43929111 degrees; DBE-P's `ECLIPJ2000`):
 
 $$\begin{pmatrix}x\\y\\z\end{pmatrix}_{\text{ecl}} = \begin{pmatrix}1&0&0\\0&\cos\varepsilon&\sin\varepsilon\\0&-\sin\varepsilon&\cos\varepsilon\end{pmatrix}\begin{pmatrix}x\\y\\z\end{pmatrix}_{\text{eq}}$$
 

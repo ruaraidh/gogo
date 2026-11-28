@@ -26,7 +26,7 @@ def section():
         out += [f'<a id="{name}"></a>', f"#### `{name}`", "",
                 f"* **Origin:** {d['origin']}", f"* **Axes:** {d['axes']}", f"* **Used for:** {d['use']}", ""]
     out += ["The equatorial and the ecliptic axes share the x axis; the ecliptic axes are the equatorial ones rotated about x by the obliquity "
-            "$\\varepsilon$ (`Earth(obliquity_deg=...)`, 23.4392911 degrees):", "",
+            "$\\varepsilon$, fixed at the J2000 mean obliquity 84381.448 arcsec (23.43929111 degrees; DBE-P's `ECLIPJ2000`):", "",
             "$$\\begin{pmatrix}x\\\\y\\\\z\\end{pmatrix}_{\\text{ecl}} = \\begin{pmatrix}1&0&0\\\\0&\\cos\\varepsilon&\\sin\\varepsilon\\\\0&-\\sin\\varepsilon&\\cos\\varepsilon\\end{pmatrix}"
             "\\begin{pmatrix}x\\\\y\\\\z\\end{pmatrix}_{\\text{eq}}$$", "",
             "Moving the origin between the Earth and the Sun adds or subtracts the Earth's heliocentric state at that instant; a direction "

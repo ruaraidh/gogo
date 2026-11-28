@@ -68,3 +68,13 @@ def test_covariance_rotation_preserves_the_trace_and_state_blocks():
 def test_guide_section_is_up_to_date():
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "gen_frames_section.py"), "--check"], cwd=ROOT)
     assert r.returncode == 0, "run: python tools/gen_frames_section.py"
+
+
+def test_the_obliquity_is_fixed_and_is_dbeps():
+    """The ecliptic axes are DBE-P's ECLIPJ2000: one obliquity (84381.448") for gogo and its back-ends; another value is refused."""
+    import dbep
+    import pytest
+    from gogo import frames
+    assert abs(np.radians(frames.OBLIQUITY_J2000_DEG) - dbep.OBLIQUITY_J2000) < 1e-16
+    with pytest.raises(ValueError, match="fixed"):
+        EarthSettings(obliquity_deg=23.44)

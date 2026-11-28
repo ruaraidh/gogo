@@ -18,7 +18,8 @@ import numpy as np
 
 ORIGINS = ("earth", "sun")
 AXES = ("equatorial", "ecliptic")
-OBLIQUITY_J2000_DEG = 23.4392911        # mean obliquity of the ecliptic at J2000 [deg]
+OBLIQUITY_J2000_DEG = 84381.448 / 3600.0      # mean obliquity of the ecliptic at J2000 [deg] (IAU, 84381.448"): the value that defines
+                                              # ECLIPJ2000 in DBE-P (dbep.OBLIQUITY_J2000), so gogo and its back-ends use one rotation
 
 _ORIGIN_ADJ = {"earth": "geocentric", "sun": "heliocentric"}
 
