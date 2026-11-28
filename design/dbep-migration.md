@@ -19,6 +19,8 @@ is retired once proximity operations run on didi.
 3. **Ecliptic axes stay in gogo's interface; DBE-P stays ICRF-only.** A back-end whose native axes are ecliptic (the planetocentric
    flyby arc) rotates to ICRF internally, by the fixed J2000 obliquity. gogo's `equatorial` axes (J2000 mean equator) are declared as
    ICRF: they differ by the frame bias, about 0.1 µrad, far below gogo's other approximations.
+   *Proposed 2026-11-28:* `design/frames-and-centres.md` (ICRF everywhere in the core, ecliptic only at the input and reporting boundaries;
+   replaces the ecliptic parameters of G1b and the separate proximity "stage 2").
 4. **Proximity goes straight to didi.** The legacy RK8 cache is not wrapped as a back-end: proximity operations use didi's integrated
    small body (didi step 4). This drops the earlier step G0 ("LegacyNumeric").
 
