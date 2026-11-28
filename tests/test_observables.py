@@ -54,6 +54,13 @@ def test_autodiff_partials_match_reference(dynamics, name, sts):
         g = np.asarray(E.sensitivity(model, t, sts[0], sts[-1], O.index(name)))
         g_ref = ref.observable_partials(refm, name, sts, np.array([t]), refm.p_nom)[0] * refm.prior_sigma
         g = g[: g_ref.shape[0]]
+        if name == "angles" and dynamics == "kepler":
+            # Angles are taken in the model axes: ecliptic longitude/latitude in the reference, right ascension/declination since the heliocentric
+            # model computes in ICRF (step G1b). The two pairs are the same on-sky directions rotated in the plane of the sky, and both components
+            # have one sigma, so what enters the information is the same: compare g^T g, not the components.
+            gg, gr = g.T @ g, g_ref.T @ g_ref
+            assert np.allclose(gg, gr, rtol=1e-6, atol=1e-8 * np.abs(gr).max())
+            continue
         assert np.allclose(g, g_ref, rtol=1e-6, atol=1e-8 * np.abs(g_ref).max())
         assert np.abs(np.asarray(E.sensitivity(model, t, sts[0], sts[-1], O.index(name)))[g_ref.shape[0]:]).max(initial=0) == 0
 

@@ -159,6 +159,14 @@ def oracle(scn, t_query):
     return x, Psi
 
 
+
+def _reported(scn):
+    """(6, 6): the trajectory's states in the reported (ecliptic) axes. A heliocentric model computes in ICRF since step G1b; the oracles of these
+    tests integrate in ecliptic axes."""
+    from gogo.core.compile import reported_rotation
+    M = reported_rotation(scn)
+    return np.eye(6) if M is None else np.kron(np.eye(2), M)
+
 @pytest.mark.parametrize("man_day", (7.4,))
 def test_flyby_with_a_manoeuvre_and_random_accelerations_equals_an_independent_integration(man_day):
     """The defining test of phase 5: the sensitivity of the state to the epoch state, the manoeuvre and every acceleration interval, at
@@ -166,9 +174,11 @@ def test_flyby_with_a_manoeuvre_and_random_accelerations_equals_an_independent_i
     scn = flyby_with_impulses(man_day)
     tr = compile_trajectory(scn).trajectory
     assert tr.n == 6 + 3 + 3 * 4
+    M6 = _reported(scn)
     for t in (5.0 * DAY, 7.2 * DAY, 8.3 * DAY, 8.9 * DAY, 10.5 * DAY):
         x_o, Psi_o = oracle(scn, t)
         x, Psi = tr.x_and_psi(t)
+        x, Psi = M6 @ np.asarray(x), M6 @ np.asarray(Psi)                                # the oracle integrates in ecliptic axes
         S = np.asarray(tr.scale)
         S = np.diag(S) if S.ndim == 1 else S
         want, got = Psi_o @ S, np.asarray(Psi) @ S
@@ -188,7 +198,8 @@ def test_the_covariance_with_impulses_in_the_hyperbola_equals_the_independent_on
     S = np.diag(S) if S.ndim == 1 else S
     P_o = Psi_o @ S @ S.T @ Psi_o.T                                                      # the prior, no data yet
     _, G = tr.sensitivity(tr.arcs(), t)
-    P = np.asarray(G) @ np.asarray(G).T
+    G = _reported(scn) @ np.asarray(G)                                                   # the oracle integrates in ecliptic axes
+    P = G @ G.T
     assert np.max(np.abs(P - P_o)) < 1e-6 * np.abs(P_o).max()
     # and the engine's covariance without any data has arrived is that prior
     P_e = np.asarray(I.state_covariance(model, src, -1.0))                              # nothing has arrived at t < 0

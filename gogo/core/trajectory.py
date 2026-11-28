@@ -66,12 +66,15 @@ class KeplerJ2:
 @dataclass(frozen=True)
 class Planetocentric:
     """The planetocentric arc of a patched-conic flyby: hyperbolic two-body motion about the planet (`mu` [km^3/s^2]), the state in
-    planet-centred ecliptic axes. `planet` is the Kepler orbit of the planet, (a, e, inc, node, varpi, lam0, mu_sun) as a tuple, so that
-    `offset(t)`, the heliocentric state of the planet, turns the planetocentric state into the heliocentric one. The planet does not depend
-    on the parameters (nominal ephemeris), so the offset changes no sensitivity."""
+    planet-centred model axes. `planet` is the Kepler orbit of the planet, (a, e, inc, node, varpi, lam0, mu_sun) as a tuple, in ecliptic axes;
+    `axes` (row-major 3 x 3, empty: identity) rotates it into the model axes (ICRF since step G1b), so that `offset(t)`, the heliocentric state
+    of the planet, turns the planetocentric state into the heliocentric one. The planet does not depend on the parameters (nominal ephemeris),
+    so the offset changes no sensitivity."""
     mu: float
     n_iter: int
     planet: tuple
+    axes: tuple = ()
+    epoch: float = 0.0        # TDB s past J2000 at which the planet's mean longitude is `lam0` (the scenario start, where `offset(0)` is evaluated)
 
     def propagate(self, x, dt):
         r, v = kepler_propagate(x[:3], x[3:], dt, self.mu, self.n_iter, True)
@@ -79,6 +82,9 @@ class Planetocentric:
 
     def offset(self, t):
         r, v = planet_state(t, jnp.asarray(self.planet, float))
+        if self.axes:
+            R = jnp.asarray(self.axes, float).reshape(3, 3)
+            r, v = R @ r, R @ v
         return jnp.concatenate([r, v])
 
 
@@ -126,6 +132,11 @@ class Chain:
     arrive: int | None = None
     bounds: tuple = ()
     segments: tuple = ()
+    axes: tuple = ()          # row-major 3 x 3 rotation from the parameters' axes to the model axes (empty: none), applied to the epoch state
+                              # and the impulses: a heliocentric model in ICRF keeps its parameters in ecliptic axes (step G1b)
+
+    def _rotation(self):
+        return None if not self.axes else jnp.asarray(self.axes, float).reshape(3, 3)
 
     def boundary_list(self):
         """The boundaries of a plain chain in time order, as (first parameter of the impulse or None for a patch, index into `t_imp`)."""
@@ -194,19 +205,20 @@ class Trajectory:
     def _own_arcs(self, ch, p):
         """(t_arc (m+1,), x_arc (m+1, 6), psi_arc (m+1, 6, n)) of a plain chain."""
         n = p.shape[0]
-        x = p[ch.i0:ch.i0 + 6]
-        psi = jnp.zeros((6, n)).at[:, ch.i0:ch.i0 + 6].set(jnp.eye(6))
+        R = ch._rotation()
+        R6 = jnp.eye(6) if R is None else jnp.kron(jnp.eye(2), R)
+        x = R6 @ p[ch.i0:ch.i0 + 6]
+        psi = jnp.zeros((6, n)).at[:, ch.i0:ch.i0 + 6].set(R6)
         ts, xs, ps, tp = [jnp.zeros(())], [x], [psi], jnp.zeros(())
         segs = ch.arc_segments()
         for a, (j0, k) in enumerate(ch.boundary_list()):
             tk = self.t_imp[k]
-            x, Phi = backend.arc_transition(segs[a], x, self.t_epoch + tp, tk - tp)
+            x, Phi = backend.arc_transition(segs[a], x, self.t_epoch + tp, tk - tp)        # every arc's back-end: heliocentric in and out
             psi = Phi @ psi
-            if segs[a + 1] is not segs[a]:                                         # change of frame (a patch)
-                x = x + _offset(segs[a], tk) - _offset(segs[a + 1], tk)
             if j0 is not None:
-                x = x.at[3:].add(p[j0:j0 + 3])
-                psi = psi.at[3:, j0:j0 + 3].add(jnp.eye(3))
+                Rv = jnp.eye(3) if R is None else R
+                x = x.at[3:].add(Rv @ p[j0:j0 + 3])
+                psi = psi.at[3:, j0:j0 + 3].add(Rv)
             ts.append(tk), xs.append(x), ps.append(psi)
             tp = tk
         return jnp.stack(ts), jnp.stack(xs), jnp.stack(ps)
@@ -228,7 +240,6 @@ class Trajectory:
         ta, xa, pa = arc
         i = jnp.sum(t >= ta[1:]).astype(jnp.int32)               # the arc that contains t
         x, Phi = Trajectory._switch(ch, i, lambda sg: backend.arc_transition(sg, xa[i], self.t_epoch + ta[i], t - ta[i]))
-        x = x + self._switch(ch, i, lambda sg: _offset(sg, t))
         return x, Phi @ pa[i]
 
     def arcs(self, p=None):
@@ -278,7 +289,10 @@ class Trajectory:
 
     # ---------------------------------------------------------------------------------------------------- the state as a function of p
     def _plain_state(self, ch, t, p):
+        R = ch._rotation()
         x, tp, xa, ta = p[ch.i0:ch.i0 + 6], jnp.zeros(()), [], []
+        if R is not None:
+            x = jnp.kron(jnp.eye(2), R) @ x
         xa.append(x), ta.append(tp)
         segs = ch.arc_segments()
         for a, (j0, k) in enumerate(ch.boundary_list()):
@@ -287,7 +301,7 @@ class Trajectory:
             if segs[a + 1] is not segs[a]:
                 x = x + _offset(segs[a], tk) - _offset(segs[a + 1], tk)
             if j0 is not None:
-                x = x.at[3:].add(p[j0:j0 + 3])
+                x = x.at[3:].add(p[j0:j0 + 3] if R is None else R @ p[j0:j0 + 3])
             xa.append(x), ta.append(tk)
             tp = tk
         ta_, xa_ = jnp.stack(ta), jnp.stack(xa)

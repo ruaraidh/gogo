@@ -40,8 +40,35 @@ def _refuse(scn: Scenario):
     """Nothing is refused any more: every feature of the settings compiles (the flyby since phase 5; the settings reject what cannot combine)."""
 
 
+def model_axes(scn: Scenario) -> str:
+    """Axes of the model's states. 'icrf' (gogo's J2000 mean equator, declared as ICRF, design/dbep-migration.md decision 3) for every scenario
+    except proximity operations around a small body, which stay in heliocentric 'ecliptic' axes until they move as well (step G1b, stage 2).
+    Heliocentric Kepler and flyby scenarios used ecliptic axes before step G1b; their results are reported in ecliptic axes as before."""
+    return "ecliptic" if scn.small_body is not None else "icrf"
+
+
+def icrf_from_ecliptic(scn: Scenario) -> np.ndarray:
+    """(3, 3) rotation r_icrf = R r_ecl with the scenario's obliquity."""
+    return np.asarray(ecliptic_from_equatorial(np.radians(scn.earth.obliquity_deg))).T
+
+
+def reported_rotation(scn: Scenario):
+    """(3, 3) rotation r_reported = M r_model from the model axes to the axes results are reported in, or None when they are the same. A
+    heliocentric model in ICRF axes (step G1b) reports in heliocentric ecliptic axes, as before the move."""
+    heliocentric = scn.flyby is not None or scn.spacecraft[0].dynamics == "kepler"
+    return icrf_from_ecliptic(scn).T if heliocentric and model_axes(scn) == "icrf" else None
+
+
+def _chain_axes(scn: Scenario) -> tuple:
+    """`Chain.axes` of a body of `scn`: the rotation from the parameters' axes to the model axes. A heliocentric model in ICRF axes keeps its
+    parameters (epoch state, prior, manoeuvres) in heliocentric ecliptic axes, the axes they are given and reported in, and its chain rotates
+    them once into ICRF; every other model has its parameters in its own axes (empty: no rotation)."""
+    heliocentric = scn.flyby is not None or scn.spacecraft[0].dynamics == "kepler"
+    return _axes_rotation(scn) if heliocentric and model_axes(scn) == "icrf" else ()
+
+
 def _body(bs: Scenario):
-    """(segment, nominal state, prior factor, mu) of the single body of the single-body scenario `bs`."""
+    """(segment, nominal state, prior factor, mu) of the single body of the single-body scenario `bs`, in the axes of its parameters."""
     sp = bs.spacecraft[0]
     t_max = bs.t_end + 3 * DAY
     if sp.j2 and sp.dynamics != "geo":
@@ -58,7 +85,7 @@ def _body(bs: Scenario):
         earth = _earth_orbit(bs)
         M = ref.ecliptic_from_equatorial(np.radians(bs.earth.obliquity_deg))
         re, ve = earth.state(np.array([0.0]))
-        x0 = np.concatenate([re[0] + M @ r_geo[:3], ve[0] + M @ r_geo[3:]])
+        x0 = np.concatenate([re[0] + M @ r_geo[:3], ve[0] + M @ r_geo[3:]])          # heliocentric ecliptic (the chain rotates it: `Chain.axes`)
         return Kepler(ref.MU_SUN, kepler_iterations(t_max)), x0, _prior_factor(sp, x0, ref.MU_SUN), ref.MU_SUN
     raise ValueError(f"unknown dynamics {sp.dynamics!r}")
 
@@ -69,17 +96,23 @@ def _states(scn: Scenario, reg: Registry):
     for i, sp in enumerate(scn.spacecraft):
         segment, x0, factor, _ = _body(body_scenario(scn, i))
         sl = reg.add(Param(f"{sp.name}.state", x0, factor, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
-        chains.append(Chain(segment, sl.start))
+        chains.append(Chain(segment, sl.start, axes=_chain_axes(scn)))
     return chains
 
 
 def _frame_rotation(scn: Scenario):
-    """Rotations (equatorial -> model axes, ecliptic -> model axes) of the manoeuvre frames: the model axes are ecliptic for heliocentric
-    dynamics ('kepler'), equatorial otherwise."""
+    """Rotations (equatorial -> parameter axes, ecliptic -> parameter axes) of the manoeuvre frames: the parameters of heliocentric dynamics
+    ('kepler', 'proximity') are in ecliptic axes (a model in ICRF axes rotates them in its chain, `Chain.axes`), equatorial otherwise."""
     M = np.asarray(ecliptic_from_equatorial(np.radians(scn.earth.obliquity_deg)))       # equatorial -> ecliptic
-    if scn.spacecraft[0].dynamics in ("kepler", "proximity"):                              # heliocentric ecliptic axes
+    if scn.spacecraft[0].dynamics in ("kepler", "proximity"):                              # heliocentric: ecliptic parameters
         return M, np.eye(3)
     return np.eye(3), M.T
+
+
+def _axes_rotation(scn: Scenario) -> tuple:
+    """The rotation (row-major, 9 floats) from the ecliptic axes of gogo's planet model to the model axes, for `Planetocentric.axes`."""
+    R = icrf_from_ecliptic(scn) if model_axes(scn) == "icrf" else np.eye(3)
+    return tuple(float(x) for x in R.ravel())
 
 
 def _symmetric_root(K):
@@ -130,7 +163,7 @@ def _impulses(scn: Scenario, reg: Registry, chains):
     out, times_sorted = [], []
     for i, ch in enumerate(chains):
         ordered = sorted(found[i], key=lambda f: f[0])                          # stable: a manoeuvre before an acceleration at the same time
-        out.append(Chain(ch.segment, ch.i0, tuple((j0, len(times_sorted) + r) for r, (_, j0) in enumerate(ordered))))
+        out.append(Chain(ch.segment, ch.i0, tuple((j0, len(times_sorted) + r) for r, (_, j0) in enumerate(ordered)), axes=ch.axes))
         times_sorted += [t for t, _ in ordered]                              # the times in the order of the chains: k indexes them
     return out, np.asarray(times_sorted, float)
 
@@ -253,13 +286,14 @@ def _flyby(scn: Scenario, reg: Registry):
     d = fb.design(scn)
     sp = scn.spacecraft[0]
     n_it = max(kepler_iterations(scn.t_end + 3 * DAY), 12)
-    factor = _prior_factor(sp, d.p0, ref.MU_SUN)
+    factor = _prior_factor(sp, d.p0, ref.MU_SUN)                                            # the design is heliocentric ecliptic
     sl = reg.add(Param(f"{sp.name}.state", d.p0, factor, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
     chains, t_imp = _impulses(scn, reg, [Chain(None, sl.start)])
     imp, t_imp = chains[0].impulses, np.asarray(t_imp, float)
     po = d.planet
     seg_h = Kepler(ref.MU_SUN, n_it)
-    seg_p = Planetocentric(d.mu_planet, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)))
+    seg_p = Planetocentric(d.mu_planet, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
+                           _axes_rotation(scn), seconds_past_j2000(scn.start_epoch))
     items = [(t_imp[k], 1, j0, k) for j0, k in imp]
     t_all = list(t_imp) + [d.t_in, d.t_out]
     items += [(d.t_in, 0, None, len(t_imp)), (d.t_out, 2, None, len(t_imp) + 1)]
@@ -272,7 +306,7 @@ def _flyby(scn: Scenario, reg: Registry):
         elif kind == 2:
             cur = seg_h
         segments.append(cur)
-    return [Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments))], np.asarray(t_all, float), ()
+    return [Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments), axes=_chain_axes(scn))], np.asarray(t_all, float), ()
 
 
 @dataclass(frozen=True)
@@ -303,7 +337,8 @@ class Patches:
         for planet, lam0, into in zip(self.planets, self.lam0_deg, self.into):
             if into:
                 po, mu_p, _, _ = fb.planet_orbit(scn, planet, lam0)
-                after.append(Planetocentric(mu_p, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu))))
+                after.append(Planetocentric(mu_p, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
+                                            _axes_rotation(scn), seconds_past_j2000(scn.start_epoch)))
             else:
                 after.append(seg_h)
         items = [(t_imp[k], 1, j0, k) for j0, k in imp]
@@ -319,7 +354,7 @@ class Patches:
             if kind != 1:
                 cur = after[patch_of[k]]
             segments.append(cur)
-        chain = Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments))
+        chain = Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments), axes=_chain_axes(scn))
         self._check_hyperbolic(scn, reg, chain, np.asarray(t_all, float), after)
         return [chain], np.asarray(t_all, float), ()
 
@@ -384,7 +419,7 @@ def compile_model(scn: Scenario, events=None, bodies=None):
                     [s.radius_km for s in scn.stations],
                     earth=[earth.a, earth.e, earth.varpi, earth.lam0, ref.MU_SUN] if heliocentric else None,
                     eps=np.radians(scn.earth.obliquity_deg) if heliocentric else 0.0,
-                    kind="kepler" if heliocentric else dyn,
+                    kind="kepler" if heliocentric else dyn, axes=model_axes(scn),
                     planet=next((sg.planet for sg in (chains[0].segments or ()) if isinstance(sg, Planetocentric)), None))
     traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch))
     return Model(traj, geom, reg, bias_base, bias_dim), sources

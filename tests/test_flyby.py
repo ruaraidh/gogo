@@ -228,7 +228,9 @@ def test_target_angles_events_and_reference():
     for e in evs:
         G = ref.observable_partials(rm, "target_angles", (), np.array([e.t]), rm.p_nom)[0] @ ref.prior_matrix(rm)
         Gj = np.asarray(E.sensitivity(m, e.t, 0, 0, O.index("target_angles")))[:2]
-        assert np.allclose(G, Gj, rtol=1e-5, atol=1e-9 * np.abs(G).max())
+        # angles in the model axes: ecliptic in the reference, ICRF in the core since step G1b; the same on-sky directions rotated in the plane
+        # of the sky, with one sigma for both, so the information is the same (compare G^T G, not the components)
+        assert np.allclose(G.T @ G, Gj.T @ Gj, rtol=1e-5, atol=1e-9 * np.abs(G.T @ G).max())
     # autodiff partials of h against finite differences of h itself
     t = 5.0 * DAY
     ctx = E.link_context(m, t, 0, 0)

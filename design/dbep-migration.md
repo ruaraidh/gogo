@@ -92,6 +92,14 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   with an RTN impulse is refused, and observation Jacobians equal finite differences of the whole pipeline (Kepler, impulses, flyby; a 0.1 %
   error in the transition matrices is caught). Next (G1b): the patches through `dbep.Converted` with `GogoEphemeris`, the epoch rule for
   manoeuvre times, the registry bound to descriptor names.
+- **G1b (2026-11-27).** Heliocentric Kepler and flyby models compute in ICRF axes (decision 3): their parameters (epoch state, prior,
+  manoeuvres) stay in heliocentric ecliptic axes and the chain rotates them once (`Chain.axes`); geometry, planet offsets and the B-plane pole
+  follow; results (covariances, nominal states, B-plane vectors, amplification) are reported in ecliptic axes as before
+  (`compile.reported_rotation`). The planetocentric arc of a flyby is requested heliocentric (`gogo.backends.chain_backend`: `dbep.Converted`
+  with `GogoEphemeris`), so the chain does no frame arithmetic at patches; `Trajectory.state`, the independent reference composition, keeps
+  its own. Angle observables are taken in the model axes, so they are right ascension and declination in heliocentric scenarios now (one sigma
+  for both components: the knowledge is unchanged). All golden cases pass at their tolerances. Proximity scenarios stay ecliptic until stage 2.
+  The epoch rule (G4) and the binding of back-end parameter names (G2) moved to the steps that need them.
 
 ## Acceptance for every step
 

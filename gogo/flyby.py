@@ -50,9 +50,10 @@ def planet_orbit(scn: Scenario, planet: str | None = None, lam0_deg: float | Non
 
 
 # --------------------------------------------------------------------------------------------------- B-plane
-def bplane_axes(S):
-    """T = S x k / |S x k| (k: ecliptic north) and R = S x T for an incoming asymptote direction S."""
-    k = jnp.asarray(K_ECL)
+def bplane_axes(S, k=None):
+    """T = S x k / |S x k| (k: ecliptic north, in the axes of S; default the ecliptic pole of ecliptic axes) and R = S x T for an incoming
+    asymptote direction S."""
+    k = jnp.asarray(K_ECL if k is None else k)
     T = jnp.cross(S, k)
     T = T / jnp.linalg.norm(T)
     return T, jnp.cross(S, T)
@@ -74,13 +75,13 @@ def hyperbola(x, mu):
     return dict(a_abs=ma, e=e, S=S, h_hat=hh, p_hat=ph, q_hat=qh, rp=ma * (e - 1.0), s2=s2)
 
 
-def bplane(x, mu, t=0.0):
+def bplane(x, mu, t=0.0, k=None):
     """B-plane coordinates of the hyperbola of the planetocentric state x [km, km/s] observed at time t [s]:
     (B.T, B.R) [km] and the time of periapsis passage T_p [s] (the linearised time of flight). Differentiable."""
     h = hyperbola(x, mu)
     r, v = x[:3], x[3:6]
     Bvec = h["a_abs"] * h["s2"] * jnp.cross(h["S"], h["h_hat"])
-    T, R = bplane_axes(h["S"])
+    T, R = bplane_axes(h["S"], k)                            # k: the ecliptic pole in the axes of x (default: x in ecliptic axes)
     Y = (r @ v) / jnp.sqrt(mu * h["a_abs"])                  # e sinh(H)
     H = jnp.arcsinh(Y / h["e"])
     tau = jnp.sqrt(h["a_abs"] ** 3 / mu) * (Y - H)           # time since periapsis (negative before it)

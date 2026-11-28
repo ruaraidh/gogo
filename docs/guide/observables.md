@@ -48,4 +48,6 @@ contract.
 
 !!! info "Not modelled"
     Delta-DOR has no quasar-position error, station clock or media calibration terms; angles are topocentric in the
-    model frame (ground astrometry). Onboard optical navigation against the flyby planet is `target_angles` ([Flybys](flybys.md)); it has no pointing or camera-bias model.
+    model axes (ground astrometry): right ascension and declination in ICRF axes, except in proximity scenarios, whose model axes are still
+    heliocentric ecliptic (longitude and latitude). Heliocentric and flyby scenarios measured ecliptic longitude and latitude before the engine
+    moved them to ICRF; both components have one sigma, so the knowledge is the same. Onboard optical navigation against the flyby planet is `target_angles` ([Flybys](flybys.md)); it has no pointing or camera-bias model.

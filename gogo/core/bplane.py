@@ -35,10 +35,26 @@ def _flyby_segment(traj):
     raise ValueError("the scenario has no flyby")
 
 
+def _pole(seg):
+    """The ecliptic north pole in the model axes (the B-plane's T axis is defined with it): the third column of the segment's axes rotation."""
+    if not seg.axes:
+        return np.array([0.0, 0.0, 1.0])
+    return np.asarray(seg.axes, float).reshape(3, 3)[:, 2]
+
+
+def _to_ecliptic(seg, x):
+    """States (..., 6) in the model axes as ecliptic states, for results reported in ecliptic axes."""
+    if not seg.axes:
+        return x
+    R = np.asarray(seg.axes, float).reshape(3, 3)
+    x = np.asarray(x)
+    return np.concatenate([x[..., :3] @ R, x[..., 3:] @ R], axis=-1)        # R^T r for each row
+
+
 def _b_of_state(x, seg, t_ref):
     """(B.T, B.R, T_p) from the heliocentric state at t_ref."""
     off = seg.offset(t_ref)
-    return _bplane(x - off, seg.mu, t_ref)
+    return _bplane(x - off, seg.mu, t_ref, _pole(seg))
 
 
 def b_map(model, arcs, t_ref):
@@ -88,9 +104,10 @@ def _encounter(scn: Scenario, model=None):
     t0 = jnp.asarray(t_in + 1e-3)                                                    # just inside the planetocentric arc
     x = tr.state(t0, tr.p_nom) - seg.offset(t0)
     h = hyperbola(x, seg.mu)
-    b = np.asarray(_bplane(x, seg.mu, t0))
+    b = np.asarray(_bplane(x, seg.mu, t0, _pole(seg)))
     S = np.asarray(h["S"])
-    T, R = (np.asarray(v) for v in fb.bplane_axes(jnp.asarray(S)))
+    T, R = (np.asarray(v) for v in fb.bplane_axes(jnp.asarray(S), _pole(seg)))
+    S, T, R = (_to_ecliptic(seg, np.concatenate([v, np.zeros(3)]))[:3] for v in (S, T, R))      # reported in ecliptic axes, as the design
     return SimpleNamespace(t_in=t_in, t_out=t_out, t_peri=float(b[2]), S=S, T=T, R=R, radius_km=fb.PLANETS[ch.planets[m]]["radius_km"])
 
 
@@ -124,7 +141,11 @@ def amplification(scn: Scenario) -> Amplification:
     tr = model.trajectory
     i0 = tr.chains[0].i0
     f = lambda t: tr.x_and_psi(t)[1][:, i0:i0 + 6]
-    phi = np.asarray(f(d.t_out) @ jnp.linalg.inv(f(d.t_in)))
+    phi = np.asarray(f(d.t_out) @ jnp.linalg.inv(f(d.t_in)))                        # in the model axes
+    seg = _flyby_segment(tr)
+    if seg.axes:                                                                     # reported in ecliptic axes (norms and singular values are the same)
+        R6 = np.kron(np.eye(2), np.asarray(seg.axes, float).reshape(3, 3))
+        phi = R6.T @ phi @ R6
     n2 = lambda A: float(np.linalg.norm(A, 2))
     return Amplification(phi, n2(phi[:3, :3]), n2(phi[3:, 3:]), n2(phi[:3, 3:]), np.linalg.svd(phi, compute_uv=False))
 
@@ -179,4 +200,4 @@ def relative_to_planet(model, t):
     from .information import nominal_states
     seg = _flyby_segment(model.trajectory)
     t = jnp.asarray(t, float)
-    return np.asarray(nominal_states(model, t)[:, :6] - jax.vmap(seg.offset)(t))
+    return _to_ecliptic(seg, np.asarray(nominal_states(model, t)[:, :6] - jax.vmap(seg.offset)(t)))      # reported in ecliptic axes

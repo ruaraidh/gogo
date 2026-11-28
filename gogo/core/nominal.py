@@ -20,7 +20,7 @@ import numpy as np
 
 from .. import reference as ref
 from ..settings import Scenario
-from .compile import compile_trajectory
+from .compile import compile_trajectory, icrf_from_ecliptic, model_axes
 from .trajectory import Chain, KeplerJ2
 
 
@@ -40,6 +40,8 @@ class Nominal:
         self.heliocentric = scn.flyby is not None or dyn in ("kepler", "proximity")
         self.stations = [ref.Station(lat=np.radians(s.lat_deg), lon0=np.radians(scn.gmst_deg + s.lon_deg), radius=s.radius_km) for s in scn.stations]
         self.obliquity = np.radians(scn.earth.obliquity_deg)
+        # the schedule code reads heliocentric states in ecliptic axes; a model in ICRF axes (step G1b) is rotated back once, in `_state`
+        self._to_ecl = icrf_from_ecliptic(scn).T if (self.heliocentric and model_axes(scn) == "icrf") else None
         self.earth = _earth_orbit(scn) if self.heliocentric else None
         self.p_nom = self._state(np.zeros(1))[0]
         ch = self.traj.chains[body]
@@ -49,8 +51,10 @@ class Nominal:
         self.req = getattr(seg, "req", ref.R_EARTH)
 
     def _state(self, t):
-        y = np.asarray(_states(self.traj, jnp.asarray(t, float)))
-        return y[:, 6 * self.body:6 * self.body + 6]
+        y = np.asarray(_states(self.traj, jnp.asarray(t, float)))[:, 6 * self.body:6 * self.body + 6]
+        if self._to_ecl is not None:
+            y = np.concatenate([y[:, :3] @ self._to_ecl.T, y[:, 3:] @ self._to_ecl.T], axis=1)
+        return y
 
     # --- the interface of a reference model ---------------------------------------------------------------------------
     def spacecraft(self, t, p=None):

@@ -14,6 +14,24 @@ from gogo.core.information import NQ
 _CACHE: dict = {}
 
 
+def _to_ecliptic(model):
+    """The removed engine worked in heliocentric ecliptic axes, as the reference solver still does. Since step G1b a heliocentric core model computes
+    in ICRF axes (its parameters stay ecliptic); this is the rotation r_ecl = M r_icrf of its state-like outputs, or None for other models."""
+    g = model.geometry
+    if g.kind != "kepler" or g.axes != "icrf":
+        return None
+    from gogo.core.dynamics import ecliptic_from_equatorial
+    return ecliptic_from_equatorial(g.eps)
+
+
+def _rows(M, x):
+    """x (..., 3 k) with every 3-block rotated by M."""
+    if M is None:
+        return x
+    sh = x.shape
+    return (x.reshape(sh[:-1] + (-1, 3)) @ M.T).reshape(sh)
+
+
 def _compiled(scn):
     try:
         key = hash(scn), scn
@@ -136,7 +154,7 @@ def evolution_covariance(model, passes, t_grid, nq=NQ, max_active=None):
 
 
 def nominal_states(model, t_grid):
-    return I.nominal_states(model, t_grid)
+    return _rows(_to_ecliptic(model), I.nominal_states(model, t_grid))
 
 
 def sensitivities(model, passes, t, metric="total", nq=NQ):
@@ -151,7 +169,7 @@ def sensitivities(model, passes, t, metric="total", nq=NQ):
 
 
 def spacecraft_state(model, t, p):
-    return model.trajectory.state(t, p)
+    return _rows(_to_ecliptic(model), model.trajectory.state(t, p))
 
 
 def sensitivity(model, t, station, station2, obs, body=0, body2=0, grp=-1):
@@ -163,7 +181,9 @@ def scaled(M, scale):
 
 
 def earth_centre_state(model, t):
-    return model.geometry.earth_centre(t)
+    M = _to_ecliptic(model)
+    r, v = model.geometry.earth_centre(t)
+    return (r, v) if M is None else (M @ r, M @ v)
 
 
 def rtn_axes(model, t):
@@ -209,7 +229,9 @@ def bplane_of_parameters(model, p, t_ref):
 
 
 def link_context(model, t, station, station2):
-    return model.geometry.link_context(t, station, station2)
+    M = _to_ecliptic(model)
+    ctx = model.geometry.link_context(t, station, station2)
+    return ctx if M is None else O.LinkContext(*(M @ a for a in ctx))
 
 
 def max_concurrent(passes):
