@@ -77,7 +77,7 @@ def initial_state(scn: Scenario, sc: SpacecraftSettings | None = None, origin: s
                          "(or design it, see `proximity.arc_sequence`)")
     v = np.asarray(getattr(sc, form), float)
     if form != "cartesian":
-        mu = ref.MU_EARTH if sc.origin == "earth" else ref.MU_SUN
+        mu = {"earth": ref.MU_EARTH, "moon": ref.MU_MOON}.get(sc.origin, ref.MU_SUN)
         a, e = (v[0], v[1]) if form == "kepler" else (0.5 * (v[0] + v[1]), (v[1] - v[0]) / (v[1] + v[0]))
         if not a > 0 or not 0 <= e < 1:
             raise ValueError(f"`{form}` describes an elliptic orbit (positive semi-major axis, 0 <= e < 1); got a = {a:g} km, e = {e:g}")
@@ -89,7 +89,16 @@ def initial_state(scn: Scenario, sc: SpacecraftSettings | None = None, origin: s
     if sc.dynamics in ("cruise", "geo") and "sun" in (src.origin, dst.origin):
         raise ValueError(f"dynamics {sc.dynamics!r} has the Earth at the centre: give the state with origin='earth' (a heliocentric state needs dynamics 'kepler')")
     re, ve = _earth_orbit(scn).state(np.array([0.0]))
-    return _frames.convert_state(v, src, dst, earth_state_ecliptic=np.concatenate([re[0], ve[0]]), obliquity_rad=np.radians(scn.earth.obliquity_deg))
+    moon = _moon_state(scn) if "moon" in (src.origin, dst.origin) else None
+    return _frames.convert_state(v, src, dst, earth_state_ecliptic=np.concatenate([re[0], ve[0]]), obliquity_rad=np.radians(scn.earth.obliquity_deg),
+                                 moon_state_ecliptic=moon)
+
+
+def _moon_state(scn: Scenario) -> np.ndarray:
+    """(6,) the Moon relative to the Earth at the start epoch, ecliptic axes, from the scenario environment."""
+    from .ephemeris import state
+    from .epoch import seconds_past_j2000
+    return state("MOON", "EARTH", seconds_past_j2000(scn.start_epoch), 0.0, "ECLIPJ2000")[0]
 
 
 def right_ascension_deg(scn: Scenario, sc: SpacecraftSettings | None = None) -> float:
@@ -127,6 +136,8 @@ def build_model(scn: Scenario):
         p_nom = np.concatenate([r_geo, v_geo])
         return ref.GeoModel(p_nom=p_nom, prior_sigma=_prior_factor(sc, p_nom, ref.MU_EARTH), stations=stations, t_max=scn.t_end + 3 * DAY,
                             j2=ref.J2_EARTH if sc.j2 else 0.0, j2_mode="secular", req=ref.R_EARTH)
+    if sc.dynamics == "lunar":
+        raise NotImplementedError("the reference solver has no lunar orbiter: lunar orbiters (dynamics 'lunar') are evaluated by the core engine")
     if sc.dynamics != "kepler":
         raise ValueError(f"unknown dynamics {sc.dynamics!r}")
     earth = _earth_orbit(scn)

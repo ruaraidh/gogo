@@ -40,6 +40,20 @@ A frame is an **origin** and a set of **axes**, two separate words: `origin` is 
 * **Axes:** x: towards the J2000 mean vernal equinox (the same direction as the equatorial x); z: normal to the J2000 mean ecliptic, towards ecliptic north; y = z × x (completes the right-handed set)
 * **Used for:** The ecliptic axes with the origin at the Earth: the Earth's motion about the Sun is described in the heliocentric version.
 
+<a id="selenocentric_equatorial"></a>
+#### `selenocentric_equatorial`
+
+* **Origin:** Moon centre
+* **Axes:** x: towards the J2000 mean vernal equinox (the direction of the Sun at the March equinox, where the ecliptic crosses the equator going north); z: along the Earth's J2000 mean rotation axis (celestial north pole); y = z × x (completes the right-handed set, 90° east of x along the equator)
+* **Used for:** The model frame of lunar orbiters (`Kepler(central='moon')`): the equatorial axes with the origin at the Moon's centre (the Moon's position from the scenario environment, DE440).
+
+<a id="selenocentric_ecliptic"></a>
+#### `selenocentric_ecliptic`
+
+* **Origin:** Moon centre
+* **Axes:** x: towards the J2000 mean vernal equinox (the same direction as the equatorial x); z: normal to the J2000 mean ecliptic, towards ecliptic north; y = z × x (completes the right-handed set)
+* **Used for:** The ecliptic axes with the origin at the Moon's centre.
+
 The equatorial and the ecliptic axes share the x axis; the ecliptic axes are the equatorial ones rotated about x by the obliquity $\varepsilon$, fixed at the J2000 mean obliquity 84381.448 arcsec (23.43929111 degrees; DBE-P's `ECLIPJ2000`):
 
 $$\begin{pmatrix}x\\y\\z\end{pmatrix}_{\text{ecl}} = \begin{pmatrix}1&0&0\\0&\cos\varepsilon&\sin\varepsilon\\0&-\sin\varepsilon&\cos\varepsilon\end{pmatrix}\begin{pmatrix}x\\y\\z\end{pmatrix}_{\text{eq}}$$

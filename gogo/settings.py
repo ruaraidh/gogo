@@ -28,7 +28,7 @@ STATE_FORM_DOCS = {
     "kepler": "(a [km], e, i, Omega, omega, M [deg]): semi-major axis, eccentricity, inclination, ascending node, argument of perigee, mean anomaly",
     "keprad": "(r_perigee [km], r_apogee [km], i, Omega, omega, M [deg]): as `kepler`, with the perigee and apogee RADII (from the centre of the origin body)",
 }
-ORIGINS = ("earth", "sun")
+ORIGINS = ("earth", "sun", "moon")
 PRIOR_FORMS = ("prior_sigma", "prior_elements_sigma", "prior_covariance")
 PRIOR_FORM_DOCS = {
     "prior_sigma": "(position [km], velocity [km/s]) 1-sigma per axis",
@@ -92,12 +92,13 @@ class SpacecraftSettings:
     """A spacecraft: dynamics, state at the start epoch, prior, and what acts on it (manoeuvres, random accelerations).
 
     State: give exactly ONE of `cartesian`, `kepler`, `keprad` (see `STATE_FORM_DOCS`), always together with the `origin` it is
-    measured from ('earth' | 'sun') and the `axes` ('equatorial' | 'ecliptic', J2000 mean); see the frame definitions in the guide
+    measured from ('earth' | 'sun' | 'moon') and the `axes` ('equatorial' | 'ecliptic', J2000 mean); see the frame definitions in the guide
     (`gogo.frames.describe()`). The state may be left out (None) while it is being designed (`proximity.arc_sequence`), but a `Scenario` needs one
     (a flyby scenario computes it). Radii and elements are measured from the centre of the origin body, not as altitudes."""
     dynamics: str = "cruise"                # 'cruise' (constant velocity, fixed Earth) | 'kepler' (heliocentric arc, moving Earth)
-                                            # | 'geo' (Earth orbiter: geocentric two-body orbit) | 'proximity' (around `Scenario.small_body`;
-                                            # the state is relative to it: `origin` = its name)
+                                            # | 'geo' (Earth orbiter: geocentric two-body orbit) | 'lunar' (lunar orbiter: two-body orbit about
+                                            # the Moon, origin 'moon') | 'proximity' (around `Scenario.small_body`; the state is relative to it:
+                                            # `origin` = its name)
     cartesian: tuple | None = None
     kepler: tuple | None = None
     keprad: tuple | None = None

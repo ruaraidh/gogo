@@ -45,10 +45,11 @@ def test_axes_rotation_matches_the_definitions():
 
 def test_state_conversion_round_trips_and_moves_the_origin():
     x = np.array([7000.0, 1000.0, -2000.0, 1.0, 7.0, 2.0])
+    XM = np.array([3.6e5, 1.2e5, -2.0e4, -0.3, 0.9, 0.05])                                # the Moon relative to the Earth, ecliptic
     for a in F.all_frames():
         for b in F.all_frames():
-            y = F.convert_state(x, a, b, XE, EPS)
-            assert np.allclose(F.convert_state(y, b, a, XE, EPS), x, rtol=1e-12, atol=1e-6)
+            y = F.convert_state(x, a, b, XE, EPS, moon_state_ecliptic=XM)
+            assert np.allclose(F.convert_state(y, b, a, XE, EPS, moon_state_ecliptic=XM), x, rtol=1e-12, atol=1e-6)
     helio = F.convert_state(x, F.Frame("earth", "ecliptic"), F.Frame("sun", "ecliptic"), XE, EPS)
     assert np.allclose(helio, x + XE)
     with pytest.raises(ValueError, match="Earth's heliocentric state"):

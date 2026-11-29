@@ -260,7 +260,7 @@ def knowledge(scn: Scenario, t: float, engine: str = "core"):
 def model_mu(scn: Scenario):
     """Gravitational parameter of the dynamics (None for the cruise model)."""
     dyn = scn.spacecraft[0].dynamics
-    return None if dyn == "cruise" else (ref.MU_SUN if dyn in ("kepler", "proximity") else ref.MU_EARTH)
+    return None if dyn == "cruise" else (ref.MU_SUN if dyn in ("kepler", "proximity") else ref.MU_MOON if dyn == "lunar" else ref.MU_EARTH)
 
 
 def state_covariance(scn: Scenario, t: float, body: str | None = None, relative_to: str | None = None):
@@ -345,6 +345,13 @@ def describe(scn: Scenario) -> str:
             od, wd, Md = ref.secular_j2_rates(m.p_nom[:3], m.p_nom[3:], m.mu, m.j2, m.req)
             lines.append(f"Dynamics     + secular J2 (J2 = {m.j2:.5g}): node {np.degrees(od) * DAY:+.4f} deg/d, perigee {np.degrees(wd) * DAY:+.4f} deg/d, "
                          f"anomalistic period {2 * np.pi / Md / HOUR:.3f} h")
+    elif sc_.dynamics == "lunar":
+        x = initial_state(scn, origin="moon")
+        a, e, n, _ = ref.kepler_elements(x[:3], x[3:], ref.MU_MOON)
+        h = np.cross(x[:3], x[3:])
+        inc = np.degrees(np.arccos(h[2] / np.linalg.norm(h)))
+        lines.append(f"Spacecraft   lunar orbit, periapsis {a * (1 - e) - ref.R_MOON:.1f} / apoapsis {a * (1 + e) - ref.R_MOON:.1f} km altitude, "
+                     f"inclination {inc:g} deg (Earth's equator), period {2 * np.pi / n / HOUR:.2f} h, e = {e:.3f}; two-body about the Moon")
     elif scn.proximity:
         from . import proximity
         a = proximity.asteroid_view(scn.small_body, sc_)

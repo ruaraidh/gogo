@@ -57,8 +57,8 @@ def test_missing_or_inconsistent_states_are_refused_with_a_helpful_message():
         sc.SpacecraftSettings(prior_sigma=(1, 1), cartesian=(1, 2, 3), origin="earth", axes="equatorial")
     with pytest.raises(ValueError, match="`origin`"):
         sc.SpacecraftSettings(prior_sigma=(1, 1), cartesian=(1, 2, 3, 4, 5, 6))
-    with pytest.raises(ValueError, match="unknown origin 'moon'.*earth, sun"):
-        sc.SpacecraftSettings(prior_sigma=(1, 1), cartesian=(1, 2, 3, 4, 5, 6), origin="moon", axes="equatorial")
+    with pytest.raises(ValueError, match="unknown origin 'mars'.*earth, sun, moon"):
+        sc.SpacecraftSettings(prior_sigma=(1, 1), cartesian=(1, 2, 3, 4, 5, 6), origin="mars", axes="equatorial")
     with pytest.raises(ValueError, match="unknown axes"):
         sc.SpacecraftSettings(prior_sigma=(1, 1), cartesian=(1, 2, 3, 4, 5, 6), origin="earth", axes="galactic")
     with pytest.raises(ValueError, match="has no state"):

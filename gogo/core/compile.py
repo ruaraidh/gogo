@@ -82,6 +82,9 @@ def _body(bs: Scenario):
         x0 = initial_state(bs)
         seg = KeplerJ2(ref.MU_EARTH, geo_iterations(t_max), ref.J2_EARTH, ref.R_EARTH) if sp.j2 else Kepler(ref.MU_EARTH, geo_iterations(t_max))
         return seg, x0, _prior_factor(sp, x0, ref.MU_EARTH), ref.MU_EARTH
+    if sp.dynamics == "lunar":                                                         # two-body about the Moon; the state Moon-centred, ICRF
+        x0 = initial_state(bs, origin="moon")
+        return Kepler(ref.MU_MOON, geo_iterations(t_max)), x0, _prior_factor(sp, x0, ref.MU_MOON), ref.MU_MOON
     if sp.dynamics == "kepler":
         r_geo = initial_state(bs)
         earth = _earth_orbit(bs)
@@ -455,10 +458,11 @@ def compile_model(scn: Scenario, events=None, bodies=None):
                       labels=[f"shared_bias[{g}].{c}" for g in range(len(sigmas)) for c in range(bias_dim)]))
     dyn = scn.spacecraft[0].dynamics
     heliocentric = scn.flyby is not None or dyn in ("kepler", "proximity")
+    kind = "kepler" if heliocentric else dyn                                     # 'lunar': the Earth moves about the Moon-centred origin
     planet = next((sg.planet for sg in (chains[0].segments or ()) if isinstance(sg, Planetocentric)), None)
     t_epoch = seconds_past_j2000(scn.start_epoch)
     geom = Geometry([np.radians(s.lat_deg) for s in scn.stations], [np.radians(s.lon_deg) for s in scn.stations],
-                    [s.radius_km for s in scn.stations], env=backend.environment(), t_epoch=t_epoch, kind="kepler" if heliocentric else dyn,
+                    [s.radius_km for s in scn.stations], env=backend.environment(), t_epoch=t_epoch, kind=kind,
                     planet=planet)
     traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch))
     return Model(traj, geom, reg, bias_base, bias_dim), sources

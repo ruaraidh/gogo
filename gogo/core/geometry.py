@@ -24,7 +24,8 @@ def station_body_fixed(lat, lon, radius):
 
 @tree_util.register_pytree_node_class
 class Geometry:
-    """Stations and the Earth. `kind` (static): 'cruise' | 'geo' (Earth at the origin) or 'kepler' (heliocentric: the Earth moves). `env`
+    """Stations and the Earth. `kind` (static): 'cruise' | 'geo' (Earth at the origin), 'kepler' (heliocentric: the Earth moves) or 'lunar'
+    (Moon-centred: the Earth moves about the origin). `env`
     (static): the scenario's DBE-P environment, with EARTH, BODY:EARTH and the planets; `planet` (static): the DBE-P name of the flyby planet,
     or None; `t_epoch`: the scenario start [TDB s past J2000], which turns the core's time (seconds after the start) into the environment's.
     Stations: geodetic latitude, east longitude [rad] and radius [km], fixed in BODY:EARTH."""
@@ -41,15 +42,17 @@ class Geometry:
     def tree_unflatten(cls, aux, children):
         return cls(*children[:3], env=aux[2], t_epoch=children[3], kind=aux[0], planet=aux[1])
 
-    def _offset(self, name, t):
-        """(position, velocity) of the centre `name` relative to the Sun at `t` [s after the start], ICRF."""
-        o = self.env.pose(dbep.Frame(name), dbep.Frame("SUN"), self.t_epoch + t).offset
+    def _offset(self, name, t, centre="SUN"):
+        """(position, velocity) of the centre `name` relative to `centre` at `t` [s after the start], ICRF."""
+        o = self.env.pose(dbep.Frame(name), dbep.Frame(centre), self.t_epoch + t).offset
         return o[:3], o[3:]
 
     def earth_centre(self, t):
-        """Earth-centre position and velocity in the model frame (the origin unless heliocentric)."""
+        """Earth-centre position and velocity in the model frame: relative to the Sun ('kepler'), to the Moon ('lunar'), the origin otherwise."""
         if self.kind == "kepler":
             return self._offset("EARTH", t)
+        if self.kind == "lunar":
+            return self._offset("EARTH", t, "MOON")
         z = jnp.zeros(3) * t
         return z, z
 

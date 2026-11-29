@@ -117,15 +117,16 @@ class Cruise(_Dynamics):
 @dataclass(frozen=True, kw_only=True)
 class Kepler(_Dynamics):
     """Two-body motion about `central` ('sun': a heliocentric arc; 'earth': an Earth orbiter, with `j2=True` for the secular drift of the
-    node, the perigee and the mean anomaly). The state is measured from `origin` ('earth' | 'sun'; default: `central`)."""
+    node, the perigee and the mean anomaly; 'moon': a lunar orbiter, tracked from the Earth, the Moon's motion from the scenario environment).
+    The state is measured from `origin` ('earth' | 'sun' | 'moon'; default: `central`)."""
     central: str
     origin: str | None = None
     j2: bool = False
 
     def __post_init__(self):
         _Dynamics.__post_init__(self)
-        if self.central not in ("sun", "earth"):
-            raise ValueError(f"unknown central body {self.central!r}; available: 'sun', 'earth'")
+        if self.central not in ("sun", "earth", "moon"):
+            raise ValueError(f"unknown central body {self.central!r}; available: 'sun', 'earth', 'moon'")
         if self.j2 and self.central != "earth":
             raise ValueError("`j2` is an option of an Earth orbiter (central='earth')")
 
@@ -535,7 +536,7 @@ def _lower_trajectory(name: str, traj: Trajectory, start: str, t_end: float):
     if isinstance(dyn, Cruise):
         kw.update(dynamics="cruise", origin=dyn.origin)
     elif isinstance(dyn, Kepler):
-        kw.update(dynamics="kepler" if dyn.central == "sun" else "geo", origin=dyn.origin or dyn.central, j2=dyn.j2)
+        kw.update(dynamics={"sun": "kepler", "earth": "geo", "moon": "lunar"}[dyn.central], origin=dyn.origin or dyn.central, j2=dyn.j2)
     else:
         kw.update(dynamics="proximity", origin=dyn.small_body.name, srp=dyn.srp, step_s=None if dyn.step is None else dyn.step.s, step_factor=dyn.step_factor)
         small = dyn.small_body
@@ -858,6 +859,8 @@ def _dynamics_from(sp: S.SpacecraftSettings, scn: S.Scenario):
         return Kepler(central="sun", origin=sp.origin, axes=sp.axes, **state)
     if sp.dynamics == "geo":
         return Kepler(central="earth", origin=sp.origin, axes=sp.axes, j2=sp.j2, **state)
+    if sp.dynamics == "lunar":
+        return Kepler(central="moon", origin=sp.origin, axes=sp.axes, **state)
     return Proximity(small_body=scn.small_body, srp=sp.srp, axes=sp.axes, step=None if sp.step_s is None else seconds(sp.step_s),
                       step_factor=sp.step_factor, **state)
 

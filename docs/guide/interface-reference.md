@@ -62,7 +62,7 @@ Constant velocity relative to a fixed Earth. The state is measured from `origin`
 
 ### `Kepler`
 
-Two-body motion about `central` ('sun': a heliocentric arc; 'earth': an Earth orbiter, with `j2=True` for the secular drift of the node, the perigee and the mean anomaly). The state is measured from `origin` ('earth' | 'sun'; default: `central`).
+Two-body motion about `central` ('sun': a heliocentric arc; 'earth': an Earth orbiter, with `j2=True` for the secular drift of the node, the perigee and the mean anomaly; 'moon': a lunar orbiter, tracked from the Earth, the Moon's motion from the scenario environment). The state is measured from `origin` ('earth' | 'sun' | 'moon'; default: `central`).
 
 | field | default |
 |---|---|
