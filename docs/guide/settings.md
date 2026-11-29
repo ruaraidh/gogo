@@ -181,11 +181,12 @@ Unmodelled acceleration (solar pressure, outgassing, thruster leakage) as indepe
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| <a id="accelerationnoisesettings-sigma-kms2"></a>`sigma_kms2` | float | required | Required (or a preset). 1-sigma per axis [km/s^2] (1e-12 km/s^2 = 1 nm/s^2; see the presets). |
+| <a id="accelerationnoisesettings-sigma-kms2"></a>`sigma_kms2` | float or tuple | required | Required (or a preset). 1-sigma per axis [km/s^2] (1e-12 km/s^2 = 1 nm/s^2; see the presets); with axes='rtn' one value or three, (R, T, N). |
 | <a id="accelerationnoisesettings-interval-hours"></a>`interval_hours` | float | required | Required (or a preset). A new independent value every this many hours. |
 | <a id="accelerationnoisesettings-start-days"></a>`start_days` | float | `0` | First interval starts at this day. |
 | <a id="accelerationnoisesettings-end-days"></a>`end_days` | float or None | `None` | Last interval ends at this day; None: the scenario end. |
 | <a id="accelerationnoisesettings-correlation-hours"></a>`correlation_hours` | float or None | `None` | Correlation time [h] of the acceleration, a first-order Gauss-Markov process: the values of two intervals correlate as exp(-\|dt\|/tau). None: independent intervals. Evaluated by the engine; the reference solver (`engine='reference'`) refuses it. |
+| <a id="accelerationnoisesettings-axes"></a>`axes` | str | `'inertial'` | 'inertial' (one sigma on every inertial axis) or 'rtn' (radial, along-track, cross-track of the body's nominal orbit about the centre of its motion, at the middle of each interval; the correlation is per RTN axis). Evaluated by the engine; the reference solver refuses 'rtn'. |
 
 ## FlybySettings
 

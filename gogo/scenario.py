@@ -286,6 +286,8 @@ def state_covariance(scn: Scenario, t: float, body: str | None = None, relative_
 def _reference_limits(scn: Scenario) -> None:
     if any(a.correlation_hours is not None for a in scn.accel_noise):
         raise NotImplementedError("the reference solver models independent accelerations only: correlated accelerations (correlation_hours) are evaluated by the core engine")
+    if any(a.axes == "rtn" for a in scn.accel_noise):
+        raise NotImplementedError("the reference solver models inertial accelerations only: accelerations in RTN axes (axes='rtn') are evaluated by the core engine")
 
 
 def evolution(scn: Scenario, grid_hours: float = 2.0, label: str = "", engine: str = "core", covariance: bool = False) -> Evolution:
@@ -421,7 +423,9 @@ def describe(scn: Scenario) -> str:
         lines.append(f"Manoeuvre    {scn.body_names[mn.body_index]} at day {mn.time_days:g}: dv ({', '.join(f'{c:.4g}' for c in mn.dv_kms)}) km/s, execution error "
                      f"{mn.error.sigma_kms * 1e5:g} cm/s per axis{g}")
     for an in scn.accel_noise:
-        lines.append(f"Accel noise  {scn.body_names[an.body_index]}: {an.sigma_kms2 * 1e12:g} nm/s^2 per axis, independent every {an.interval_hours:g} h"
+        size = (f"{an.sigma_kms2 * 1e12:g} nm/s^2 per axis" if np.ndim(an.sigma_kms2) == 0 else
+                "(" + ", ".join(f"{x * 1e12:g}" for x in an.sigma_kms2) + ") nm/s^2") + (" (R, T, N)" if an.axes == "rtn" else "")
+        lines.append(f"Accel noise  {scn.body_names[an.body_index]}: {size}, independent every {an.interval_hours:g} h"
                      f" (from day {an.start_days:g}" + ("" if an.end_days is None else f" to {an.end_days:g}") + ")")
     for lk in scn.links:
         obs = [f"{n} {s:g}" for n, s in (("range [km]", lk.range_sigma_km), ("rate [km/s]", lk.rate_sigma_kms),

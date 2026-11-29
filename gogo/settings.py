@@ -342,18 +342,38 @@ class ManoeuvreSettings:
 class AccelerationNoiseSettings:
     """Unmodelled acceleration (solar radiation pressure, outgassing, thruster leakage) as a piecewise-constant random
     acceleration per axis, independent in every interval, estimated as a velocity change at the middle of the interval
-    (exact for the position at the end of the interval). Every interval adds 3 parameters: keep their number moderate."""
-    sigma_kms2: float                       # 1-sigma per axis [km/s^2] (1e-12 km/s^2 = 1e-9 m/s^2); required, or use a preset
+    (exact for the position at the end of the interval). Every interval adds 3 parameters: keep their number moderate.
+
+    `axes`: 'inertial' (the same 1-sigma on every inertial axis) or 'rtn' (the radial, along-track and cross-track axes of the body's nominal
+    orbit about the centre of its motion at the middle of each interval; `sigma_kms2` one value or three, (R, T, N))."""
+    sigma_kms2: float | tuple               # 1-sigma per axis [km/s^2] (1e-12 km/s^2 = 1e-9 m/s^2); with axes='rtn' also (R, T, N); required, or a preset
     interval_hours: float                   # a new independent value every this many hours; required
     start_days: float = 0.0
     end_days: float | None = None           # None: the scenario end
     correlation_hours: float | None = None  # correlation time of the acceleration (first-order Gauss-Markov): the values of two intervals
                                             # correlate as exp(-|dt| / tau); None: independent intervals
+    axes: str = "inertial"                  # 'inertial' | 'rtn'
     body_index: int = field(default=0, repr=False)      # set by Scenario (internal)
 
     def __post_init__(self):
         if self.correlation_hours is not None and self.correlation_hours <= 0:
             raise ValueError("correlation_hours must be positive (None: independent intervals)")
+        if self.axes not in ("inertial", "rtn"):
+            raise ValueError(f"axes of an acceleration noise is 'inertial' or 'rtn', not {self.axes!r}")
+        sig = np.atleast_1d(np.asarray(self.sigma_kms2, float))
+        if sig.shape not in ((1,), (3,)):
+            raise ValueError(f"sigma_kms2 is one value or three (R, T, N), not {self.sigma_kms2!r}")
+        if sig.shape == (3,) and self.axes != "rtn":
+            raise ValueError("three sigmas (R, T, N) need axes='rtn'; the inertial axes take one sigma for all three")
+        if (sig < 0).any():
+            raise ValueError(f"sigma_kms2 must not be negative: {self.sigma_kms2!r}")
+        if sig.shape == (3,):
+            object.__setattr__(self, "sigma_kms2", tuple(float(x) for x in sig))
+
+    @property
+    def sigmas_kms2(self) -> np.ndarray:
+        """(3,) 1-sigma per axis [km/s^2], in the axes of `axes`."""
+        return np.broadcast_to(np.asarray(self.sigma_kms2, float), (3,)).copy()
 
     @classmethod
     def preset(cls, name: str, **overrides) -> "AccelerationNoiseSettings":

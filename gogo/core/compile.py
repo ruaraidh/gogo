@@ -115,6 +115,26 @@ def _symmetric_root(K):
     return V * np.sqrt(np.clip(w, 0.0, None))
 
 
+def _rtn_noise(reg: Registry, t_imp, chains, caches, t_epoch: float) -> None:
+    """Random accelerations given in RTN axes (`AccelerationNoiseSettings.axes = 'rtn'`): their parameters stay velocity changes in ICRF, the
+    model's axes, and their prior factor is rotated, interval by interval, from the RTN axes of the body's NOMINAL state at the middle of the
+    interval (the state relative to the centre of its chain: the Earth or the Sun). For interval j with A_j the rows (R, T, N) and S_j = diag(sigma)
+    the 1-sigmas of the velocity change, the factor is blockdiag(A_j^T S_j) [x kron(root(K), I3) for a correlated process], so the covariance of
+    intervals i, j is A_i^T S K_ij S A_j: per RTN axis as given. The noise has zero nominal value, so the nominal trajectory does not depend on it."""
+    rtn = [p for p in reg if getattr(p, "rtn", None) is not None]
+    if not rtn:
+        return
+    from .information import rtn_axes
+    traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, t_epoch)
+    for p in rtn:
+        body, times, sig, root = p.rtn
+        D = np.zeros((3 * len(times), 3 * len(times)))
+        for j, t in enumerate(times):
+            x = np.asarray(traj.state(float(t), traj.p_nom))[6 * body:6 * body + 6]
+            D[3 * j:3 * j + 3, 3 * j:3 * j + 3] = np.asarray(rtn_axes(x)).T @ np.diag(sig)
+        p.factor = D if root is None else D @ np.kron(root, np.eye(3))
+
+
 def _impulses(scn: Scenario, reg: Registry, chains):
     """Add the manoeuvres and the random accelerations to the registry; returns (chains with their impulses, impulse times).
 
@@ -143,15 +163,16 @@ def _impulses(scn: Scenario, reg: Registry, chains):
         if n <= 0:
             continue
         times = t0 + (np.arange(n) + 0.5) * dt
-        sig = an.sigma_kms2 * dt                                                # velocity change of one interval, 1-sigma per axis
-        if an.correlation_hours is None:
-            factor = np.full(3 * n, sig)
-        else:                                                                    # first-order Gauss-Markov: sigma^2 exp(-|dt| / tau), per axis
-            K = np.exp(-np.abs(times[:, None] - times[None, :]) / (an.correlation_hours * 3600.0))
-            factor = sig * np.kron(_symmetric_root(K), np.eye(3))
+        sig = an.sigmas_kms2 * dt                                               # velocity change of one interval, 1-sigma per axis (3,)
+        root = None if an.correlation_hours is None else _symmetric_root(        # first-order Gauss-Markov: sigma^2 exp(-|dt| / tau), per axis
+            np.exp(-np.abs(times[:, None] - times[None, :]) / (an.correlation_hours * 3600.0)))
+        factor = np.tile(sig, n) if root is None else np.kron(root, np.diag(sig))
         name = scn.spacecraft[an.body_index].name
-        sl = reg.add(Param(f"{name}.accel[{a}]", np.zeros(3 * n), factor, "impulse",
-                           labels=[f"{name}.accel[{a}][{j}].d{c}" for j in range(n) for c in "vx vy vz".split()], body=name))
+        prm = Param(f"{name}.accel[{a}]", np.zeros(3 * n), factor, "impulse",
+                    labels=[f"{name}.accel[{a}][{j}].d{c}" for j in range(n) for c in "vx vy vz".split()], body=name)
+        if an.axes == "rtn":                                                     # rotated into ICRF once the nominal trajectory exists (_rtn_noise)
+            prm.rtn = (an.body_index, times, sig, root)
+        sl = reg.add(prm)
         for j in range(n):
             put(an.body_index, times[j], sl.start + 3 * j)
     out, times_sorted = [], []
@@ -398,6 +419,7 @@ def compile_trajectory(scn: Scenario) -> Compiled:
     _refuse(scn)
     reg = Registry()
     chains, t_imp, caches = _bodies(scn, reg)
+    _rtn_noise(reg, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch))
     return Compiled(Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch)), reg)
 
 
@@ -413,6 +435,7 @@ def compile_model(scn: Scenario, events=None, bodies=None):
     _refuse(scn)
     reg = Registry()
     chains, t_imp, caches = (bodies or _bodies)(scn, reg)
+    _rtn_noise(reg, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch))
     sources, sigmas = compile_sources(scn, events)
     bias_base, bias_dim = -1, 0
     if sigmas:

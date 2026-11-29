@@ -241,13 +241,17 @@ class Flyby:
 class AccelNoise:
     """Unmodelled acceleration (solar radiation pressure, outgassing, leakage) as a random acceleration per axis, independent in every
     interval of length `interval`, estimated as a velocity change at the middle of the interval. `sigma_kms2`: 1-sigma per axis [km/s^2].
-    `correlation`: correlation time of a first-order Gauss-Markov process (default: independent intervals). `start`, `end`: the span (default: the
-    whole scenario). Every interval adds 3 parameters: keep their number moderate. `AccelNoise.preset("deep_space", ...)` starts from a named preset."""
-    sigma_kms2: float
+    `axes`: 'inertial' (default: the same sigma on every inertial axis) or 'rtn' (the radial, along-track and cross-track axes of the
+    spacecraft's nominal orbit about the centre of its motion, at the middle of each interval); with 'rtn', `sigma_kms2` may be three values
+    (R, T, N). `correlation`: correlation time of a first-order Gauss-Markov process (default: independent intervals; per axis). `start`, `end`:
+    the span (default: the whole scenario). Every interval adds 3 parameters: keep their number moderate. `AccelNoise.preset("deep_space", ...)`
+    starts from a named preset."""
+    sigma_kms2: float | tuple
     interval: Duration
     correlation: Duration | None = None
     start: object = None
     end: object = None
+    axes: str = "inertial"
 
     def __post_init__(self):
         as_duration(self.interval, "`interval`")
@@ -513,7 +517,7 @@ def _lower_trajectory(name: str, traj: Trajectory, start: str, t_end: float):
         sigma_kms2=n.sigma_kms2, interval_hours=n.interval.hours,
         start_days=0.0 if n.start is None else resolve_time(n.start, start, "noise `start`") / DAY,
         end_days=None if n.end is None else resolve_time(n.end, start, "noise `end`") / DAY,
-        correlation_hours=None if n.correlation is None else n.correlation.hours) for n in traj.noise)
+        correlation_hours=None if n.correlation is None else n.correlation.hours, axes=n.axes) for n in traj.noise)
     kw = dict(name=name, manoeuvres=man, accel_noise=noise, **traj.prior.lower())
     if flyby is not None:
         fl = S.FlybySettings(planet=flyby.planet, encounter_day=resolve_time(flyby.encounter, start, "`encounter`") / DAY, v_inf_kms=flyby.v_inf_kms,
@@ -866,7 +870,7 @@ def _trajectory_from(sp: S.SpacecraftSettings, scn: S.Scenario) -> Trajectory:
                          gain_error=m.error.sigma_gain) for k, m in enumerate(sorted(sp.manoeuvres, key=lambda m: m.time_days)))
     noise = tuple(AccelNoise(sigma_kms2=a.sigma_kms2, interval=hours(a.interval_hours), start=days(a.start_days),
                              end=None if a.end_days is None else days(a.end_days),
-                             correlation=None if a.correlation_hours is None else hours(a.correlation_hours)) for a in sp.accel_noise)
+                             correlation=None if a.correlation_hours is None else hours(a.correlation_hours), axes=a.axes) for a in sp.accel_noise)
     prior = _prior_from(sp)
     if scn.flyby is not None:
         f = scn.flyby

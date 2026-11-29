@@ -70,6 +70,11 @@ oracle if the user asks).
 **G4. Latency, manoeuvre times, process noise.** Ground latency (a delay per observation), manoeuvre and boundary epochs as estimated or
 analysed parameters through section 12 rule 7, process noise through slice roles in the requested coordinates.
 
+  *Process noise, decided (2026-11-29):* velocity noise only (no position noise: unknown forces change the velocity, and covariance analysis has no
+  filter to keep humble); the velocity change of an interval stays at its middle (exact for the position at the end of the interval under a
+  constant acceleration; DBE-P's step boundaries are not needed for it); and its 1-sigma may be given in the RTN axes of the nominal orbit
+  (`AccelNoise(..., axes="rtn")`, one value or (R, T, N)). Done first, as its own step (below).
+
 **G5. Orientation consumer.** Landmark and lidar observations through `backend.orientation(body, t, p)`: the rotation as a quaternion with
 `J["p"]` for the estimated orientation parameters, combined with the state sensitivities as in the spec. Which package provides the
 orientation model is an open DBE-P question (didi already has IAU models with the Moon's periodic terms).
@@ -200,3 +205,12 @@ orientation model is an open DBE-P question (didi already has IAU models with th
 | A back-end's interpolation error enters the information matrix | analytic back-ends have none; didi states its order and error, and the G2 tolerance follows it |
 | Conditioning of GM against position in km | registry scaling (already gogo's job) |
 | Ecliptic and equatorial axes are both "inertial J2000" but not both ICRF | the rotation lives in the back-end (decision 3); the 0.1 µrad frame bias is stated, not modelled |
+
+- **G4, process noise in RTN axes (2026-11-29).** `AccelNoise(sigma_kms2=, interval=, axes="rtn")` (and `AccelerationNoiseSettings.axes`): the
+  1-sigma of every interval's velocity change on the radial, along-track and cross-track axes of the body's nominal orbit about the centre of its
+  chain (the Earth or the Sun), at the middle of the interval; one value or three. The parameters stay velocity changes in ICRF; their prior
+  factor is rotated per interval (`compile._rtn_noise`: blockdiag(A_j^T S), times kron(root(K), I3) when correlated, so the correlation is per
+  RTN axis). Independent check (`tests/test_rtn_noise.py`): every block equals A^T S^2 A with A from a scipy DOP853 integration of the same
+  orbit (1e-9), and the transposed rotation fails it; isotropic RTN noise equals inertial noise (1e-9); along-track noise grows the along-track
+  error more than radial noise of the same size. The reference solver refuses `axes="rtn"`, as it refuses correlated noise. Inertial noise,
+  and so every golden case, unchanged. Proximity operations still refuse random accelerations (the cached arc has no slots for them yet).
