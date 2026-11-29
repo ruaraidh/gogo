@@ -118,7 +118,8 @@ def _symmetric_root(K):
 def _rtn_noise(reg: Registry, t_imp, chains, caches, t_epoch: float) -> None:
     """Random accelerations given in RTN axes (`AccelerationNoiseSettings.axes = 'rtn'`): their parameters stay velocity changes in ICRF, the
     model's axes, and their prior factor is rotated, interval by interval, from the RTN axes of the body's NOMINAL state at the middle of the
-    interval (the state relative to the centre of its chain: the Earth or the Sun). For interval j with A_j the rows (R, T, N) and S_j = diag(sigma)
+    interval (the state relative to the centre of its chain: the Earth or the Sun; for proximity operations the state relative to the small body,
+    and for a handover the heliocentric state before the arrival). For interval j with A_j the rows (R, T, N) and S_j = diag(sigma)
     the 1-sigmas of the velocity change, the factor is blockdiag(A_j^T S_j) [x kron(root(K), I3) for a correlated process], so the covariance of
     intervals i, j is A_i^T S K_ij S A_j: per RTN axis as given. The noise has zero nominal value, so the nominal trajectory does not depend on it."""
     rtn = [p for p in reg if getattr(p, "rtn", None) is not None]
@@ -129,8 +130,12 @@ def _rtn_noise(reg: Registry, t_imp, chains, caches, t_epoch: float) -> None:
     for p in rtn:
         body, times, sig, root = p.rtn
         D = np.zeros((3 * len(times), 3 * len(times)))
+        ch = chains[body]
         for j, t in enumerate(times):
-            x = np.asarray(traj.state(float(t), traj.p_nom))[6 * body:6 * body + 6]
+            xs = np.asarray(traj.state(float(t), traj.p_nom))
+            x = xs[6 * body:6 * body + 6]
+            if ch.relative and not (ch.handover and t < float(t_imp[ch.arrive])):            # about the small body
+                x = x - xs[6 * ch.base:6 * ch.base + 6]
             D[3 * j:3 * j + 3, 3 * j:3 * j + 3] = np.asarray(rtn_axes(x)).T @ np.diag(sig)
         p.factor = D if root is None else D @ np.kron(root, np.eye(3))
 
@@ -196,8 +201,6 @@ def _proximity(scn: Scenario, reg: Registry):
     The windows and the visibility of the ground tracking come from the nominal motion of this chain (`gogo.core.nominal`)."""
     import jax.numpy as jnp
     from .. import proximity as prox
-    if scn.accel_noise:
-        raise NotImplementedError("random accelerations are not modelled in proximity operations (the relative arc has no impulse grid for them)")
     if any(m.error.sigma_time_s for m in scn.manoeuvres):
         raise NotImplementedError("manoeuvre time errors (`time_error`, `sigma_time_s`) are not modelled in proximity operations yet (the impulses are inside the cached arc)")
     sp, sb = scn.spacecraft[0], scn.small_body
@@ -242,8 +245,6 @@ def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float
     from .. import proximity as prox
     if scn.small_body is None:
         raise ValueError("a handover needs a proximity scenario (`small_body=`)")
-    if scn.accel_noise:
-        raise NotImplementedError("random accelerations are not modelled in proximity operations")
     if any(m.error.sigma_time_s for m in scn.manoeuvres):
         raise NotImplementedError("manoeuvre time errors (`time_error`, `sigma_time_s`) are not modelled in proximity operations yet (the impulses are inside the cached arc)")
     sp, sb = scn.spacecraft[0], scn.small_body
