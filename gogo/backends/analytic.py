@@ -29,13 +29,14 @@ solar-system barycentre; that is gogo's model today and is stated in its id.
 from __future__ import annotations
 
 import dataclasses
+import functools
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 import dbep
-from dbep.helpers import TreeEnvironment
+from dbep.helpers import TreeEnvironment, quat_z
 
 from ..core.dynamics import earth_state, ecliptic_from_equatorial, planet_state
 from ..frames import OBLIQUITY_J2000_DEG
@@ -51,7 +52,8 @@ class GogoEnvironment(TreeEnvironment):
     varpi, lam0, mu_sun) in the ecliptic frame with the mean longitude `lam0` at the epoch `t_ref` [TDB s past J2000] (gogo's elements are referred
     to the scenario start); optionally the Earth, `earth` = (a, e, varpi, lam0, mu_sun) on its ecliptic Kepler orbit, at the same epoch. States
     are rotated to ICRF with the J2000 mean obliquity (or `rotation`, r_icrf = M r_ecl). The Sun is at the SSB: gogo's heliocentric frame is
-    Sun-centred. Axes: ICRF and ECLIPJ2000 (no body orientation yet)."""
+    Sun-centred. Axes: ICRF, ECLIPJ2000 and BODY:EARTH, gogo's Earth rotation: about the ICRF z axis at the rate `OMEGA_EARTH`, the angle zero
+    at `t_ref` (the stations' longitudes carry the sidereal angle of the start, as `Geometry` always took them)."""
 
     def __init__(self, planets: dict, t_ref: float = 0.0, rotation=None, earth=None):
         self.planets = {k.upper(): tuple(float(x) for x in v) for k, v in planets.items()}
@@ -67,7 +69,16 @@ class GogoEnvironment(TreeEnvironment):
         if earth is not None:
             e = tuple(float(x) for x in earth)
             segments["EARTH"] = ("SUN", lambda t: (lambda rv: jnp.concatenate([M @ rv[0], M @ rv[1]]))(earth_state(t - self.t_ref, *e)))
-        super().__init__("gogo-kepler-planets", segments)
+        from ..core.geometry import OMEGA_EARTH
+        t0 = self.t_ref
+        super().__init__("gogo-kepler-planets", segments, {"EARTH": lambda t, p: quat_z(OMEGA_EARTH * (t - t0))})
+
+
+@functools.lru_cache(maxsize=64)
+def gogo_environment(planet: tuple | None = None, earth: tuple | None = None, t_ref: float = 0.0) -> GogoEnvironment:
+    """The `GogoEnvironment` of a scenario (one instance per set of models, so the core's compiled code is shared): the flyby planet `planet`
+    (named PLANET), the Earth's orbit `earth`, both referred to `t_ref`. Registered as the core's environment factory (`gogo/__init__.py`)."""
+    return GogoEnvironment({"PLANET": planet} if planet is not None else {}, t_ref, earth=earth)
 
 
 class SegmentBackend:
@@ -164,5 +175,5 @@ def chain_backend(segment):
     from ..core.trajectory import Planetocentric
     if not isinstance(segment, Planetocentric):
         return SegmentBackend(segment, "NATIVE")
-    eph = GogoEnvironment({"PLANET": segment.planet}, segment.epoch, segment.axes if segment.axes else None)
+    eph = gogo_environment(tuple(segment.planet), None, float(segment.epoch))
     return dbep.Converted(SegmentBackend(segment, "PLANET"), _SUN, eph)

@@ -26,6 +26,11 @@ from .information import _evolution_cov, parameter_covariance
 from .sources import max_concurrent
 from .trajectory import Planetocentric
 
+# ECLIPJ2000 -> ICRF (DBE-P 0.9: the fixed J2000 obliquity): the B-plane's T axis is defined with the ecliptic north pole, and its results are
+# reported in ecliptic axes, as the design (`gogo.flyby`) gives them.
+from dbep.helpers import Q_ECLIPJ2000 as _Q_ECL, quat_to_matrix as _q2m
+_ICRF_FROM_ECL = np.asarray(_q2m(jnp.asarray(_Q_ECL)))
+
 
 def _flyby_segment(traj):
     for ch in traj.chains:
@@ -36,17 +41,13 @@ def _flyby_segment(traj):
 
 
 def _pole(seg):
-    """The ecliptic north pole in the model axes (the B-plane's T axis is defined with it): the third column of the segment's axes rotation."""
-    if not seg.axes:
-        return np.array([0.0, 0.0, 1.0])
-    return np.asarray(seg.axes, float).reshape(3, 3)[:, 2]
+    """The ecliptic north pole in ICRF axes (the B-plane's T axis is defined with it): the third axis of ECLIPJ2000."""
+    return _ICRF_FROM_ECL[:, 2]
 
 
 def _to_ecliptic(seg, x):
-    """States (..., 6) in the model axes as ecliptic states, for results reported in ecliptic axes."""
-    if not seg.axes:
-        return x
-    R = np.asarray(seg.axes, float).reshape(3, 3)
+    """States (..., 6) in ICRF axes as ecliptic states, for results reported in ecliptic axes."""
+    R = _ICRF_FROM_ECL
     x = np.asarray(x)
     return np.concatenate([x[..., :3] @ R, x[..., 3:] @ R], axis=-1)        # R^T r for each row
 
@@ -143,9 +144,8 @@ def amplification(scn: Scenario) -> Amplification:
     f = lambda t: tr.x_and_psi(t)[1][:, i0:i0 + 6]
     phi = np.asarray(f(d.t_out) @ jnp.linalg.inv(f(d.t_in)))                        # in the model axes
     seg = _flyby_segment(tr)
-    if seg.axes:                                                                     # reported in ecliptic axes (norms and singular values are the same)
-        R6 = np.kron(np.eye(2), np.asarray(seg.axes, float).reshape(3, 3))
-        phi = R6.T @ phi @ R6
+    R6 = np.kron(np.eye(2), _ICRF_FROM_ECL)                                          # reported in ecliptic axes (norms and singular values are the same)
+    phi = R6.T @ phi @ R6
     n2 = lambda A: float(np.linalg.norm(A, 2))
     return Amplification(phi, n2(phi[:3, :3]), n2(phi[3:, 3:]), n2(phi[:3, 3:]), np.linalg.svd(phi, compute_uv=False))
 

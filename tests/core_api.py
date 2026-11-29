@@ -20,8 +20,8 @@ def _to_ecliptic(model):
     g = model.geometry
     if g.kind != "kepler":
         return None
-    from gogo.core.dynamics import ecliptic_from_equatorial
-    return ecliptic_from_equatorial(g.eps)
+    from gogo import frames
+    return frames.obliquity_matrix(np.radians(frames.OBLIQUITY_J2000_DEG))
 
 
 def param_rotation(model):

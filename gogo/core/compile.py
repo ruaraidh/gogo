@@ -22,8 +22,9 @@ import numpy as np
 import jax.numpy as jnp
 
 from .. import reference as ref
+from . import backend
 from . import observables as O
-from .dynamics import ecliptic_from_equatorial, geo_iterations, kepler_iterations
+from .dynamics import geo_iterations, kepler_iterations
 from ..epoch import seconds_past_j2000
 from ..model import _earth_orbit, _prior_factor, initial_state
 from ..settings import DAY, Scenario, body_scenario
@@ -47,8 +48,9 @@ def _refuse(scn: Scenario):
 
 
 def _icrf_from_ecliptic(scn: Scenario) -> np.ndarray:
-    """(3, 3) rotation r_icrf = R r_ecl with the scenario's obliquity."""
-    return np.asarray(ecliptic_from_equatorial(np.radians(scn.earth.obliquity_deg))).T
+    """(3, 3) rotation r_icrf = R r_ecl (gogo.frames: the fixed J2000 obliquity, DBE-P's ECLIPJ2000)."""
+    from .. import frames
+    return frames.rotation("ecliptic", "equatorial", np.radians(scn.earth.obliquity_deg))
 
 
 def _rotate_state(x, R):
@@ -104,11 +106,6 @@ def _states(scn: Scenario, reg: Registry):
 def _frame_rotation(scn: Scenario):
     """Rotations (equatorial -> ICRF, ecliptic -> ICRF) of the manoeuvre frames: the parameters are in ICRF axes."""
     return np.eye(3), _icrf_from_ecliptic(scn)
-
-
-def _planet_axes(scn: Scenario) -> tuple:
-    """The rotation (row-major, 9 floats) from the ecliptic axes of gogo's planet model (data) to ICRF, for `Planetocentric.axes`."""
-    return tuple(float(x) for x in _icrf_from_ecliptic(scn).ravel())
 
 
 def _symmetric_root(K):
@@ -302,7 +299,7 @@ def _flyby(scn: Scenario, reg: Registry):
     po = d.planet
     seg_h = Kepler(ref.MU_SUN, n_it)
     seg_p = Planetocentric(d.mu_planet, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
-                           _planet_axes(scn), seconds_past_j2000(scn.start_epoch))
+                           epoch=seconds_past_j2000(scn.start_epoch))
     items = [(t_imp[k], 1, j0, k) for j0, k in imp]
     t_all = list(t_imp) + [d.t_in, d.t_out]
     items += [(d.t_in, 0, None, len(t_imp)), (d.t_out, 2, None, len(t_imp) + 1)]
@@ -347,7 +344,7 @@ class Patches:
             if into:
                 po, mu_p, _, _ = fb.planet_orbit(scn, planet, lam0)
                 after.append(Planetocentric(mu_p, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
-                                            _planet_axes(scn), seconds_past_j2000(scn.start_epoch)))
+                                            epoch=seconds_past_j2000(scn.start_epoch)))
             else:
                 after.append(seg_h)
         items = [(t_imp[k], 1, j0, k) for j0, k in imp]
@@ -424,11 +421,11 @@ def compile_model(scn: Scenario, events=None, bodies=None):
     dyn = scn.spacecraft[0].dynamics
     heliocentric = scn.flyby is not None or dyn in ("kepler", "proximity")
     earth = _earth_orbit(scn) if heliocentric else None
+    planet = next((sg.planet for sg in (chains[0].segments or ()) if isinstance(sg, Planetocentric)), None)
+    t_epoch = seconds_past_j2000(scn.start_epoch)
+    env = backend.environment(planet, (earth.a, earth.e, earth.varpi, earth.lam0, ref.MU_SUN) if heliocentric else None, t_epoch)
     geom = Geometry([np.radians(s.lat_deg) for s in scn.stations], [np.radians(scn.gmst_deg + s.lon_deg) for s in scn.stations],
-                    [s.radius_km for s in scn.stations],
-                    earth=[earth.a, earth.e, earth.varpi, earth.lam0, ref.MU_SUN] if heliocentric else None,
-                    eps=np.radians(scn.earth.obliquity_deg) if heliocentric else 0.0,
-                    kind="kepler" if heliocentric else dyn,
-                    planet=next((sg.planet for sg in (chains[0].segments or ()) if isinstance(sg, Planetocentric)), None))
+                    [s.radius_km for s in scn.stations], env=env, t_epoch=t_epoch, kind="kepler" if heliocentric else dyn,
+                    has_planet=planet is not None)
     traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch))
     return Model(traj, geom, reg, bias_base, bias_dim), sources

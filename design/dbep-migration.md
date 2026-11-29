@@ -119,6 +119,18 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   kepler_manoeuvre were re-recorded for it (1.0e-9 and 2.8e-9 against 1e-9). New `tests/test_frames_invariance.py`: the same scenario in either
   axes gives the same covariance to 1e-9 (heliocentric, Earth orbiter, proximity), and fails when an ecliptic manoeuvre is not rotated.
 
+- **DBE-P 0.9, step 3c (2026-11-28): geometry from the environment.** Part 3 of 3. The core's geometry takes its models from the scenario's DBE-P
+  environment, made by a factory that gogo registers (`core/backend.register_environment`, so the core still imports `dbep` only): the Earth's
+  orbit (EARTH), its rotation (BODY:EARTH, gogo's simple model, now in `GogoEnvironment`) and the flyby planet (PLANET). Stations are points fixed
+  in BODY:EARTH (`dbep.helpers.apply_pose`); `Planetocentric.offset` and the scheduling geometry (`core/nominal.py`) use the same instance, so
+  the core holds no copy of these models; `Planetocentric.axes` is gone; the B-plane pole and its ecliptic reporting use dbep's ECLIPJ2000. With a
+  didi back-end the same code takes DE440 and didi's Earth from `DidiEnvironment` (step G3). Golden results unchanged; times pass through TDB
+  seconds past J2000 (about 1.2e-7 s resolution in 2030), so sigmas differ from before by rounding (2e-11 km, 6e-13 of the largest).
+  Warm evolution (median of 9): cruise 6.0 -> 7.3 ms, geo 42 -> 46 ms, Kepler 152 -> 150 ms, flyby 244 -> 260 ms; the test files with
+  scheduling run faster (the nominal geometry is jitted: golden 74 -> 41 s). What remains ecliptic in `gogo/core`: the input rotation of
+  `compile` (through `gogo.frames`), the B-plane's reporting in ecliptic axes (the design's convention), and `dynamics.py`, the library of gogo's
+  planet and Earth models that `GogoEnvironment` evaluates.
+
 ## Acceptance for every step
 
 - the golden tests agree to the tolerance written in the step note (G0 and G1: the existing family tolerances);
