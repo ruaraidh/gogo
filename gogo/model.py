@@ -20,11 +20,15 @@ def epoch_for_first_transit(sc: SpacecraftSettings, station: StationSettings, ho
     from types import SimpleNamespace
     ra = right_ascension_deg(SimpleNamespace(earth=EarthSettings(), start_epoch=date, small_body=None, proximity=False), sc)
     from .ephemeris import Station
-    target = (ra - np.degrees(ref.OMEGA_EARTH) * hours * HOUR) % 360.0                      # right ascension of the station's meridian at the epoch [deg]
     day0 = E.format_epoch(E.parse_epoch(date).replace(hour=0, minute=0, second=0, microsecond=0))
-    meridian0 = np.degrees(Station(0.0, np.radians(station.lon_deg), 1.0, E.seconds_past_j2000(day0)).right_ascension(0.0)[0])   # at 00:00 UTC
-    frac = ((target - meridian0) % 360.0) / E.SIDEREAL_RATE_DEG_PER_DAY                    # fraction of the day after 00:00 UTC
-    return E.add_days(day0, frac)
+    zenith = Station(np.radians(station.lat_deg), np.radians(station.lon_deg), station.radius_km, E.seconds_past_j2000(day0)).right_ascension
+    # the station's zenith (as `schedule.transit_times`) must reach the spacecraft's right ascension `hours` after the start: from the start of
+    # the day, then a few fixed-point corrections (the zenith's right ascension does not advance uniformly: the pole of date is tilted)
+    t = ((ra - np.degrees(zenith(np.array([hours * HOUR]))[0])) % 360.0) / np.degrees(ref.OMEGA_EARTH)        # s after 00:00 UTC
+    for _ in range(4):
+        d = (ra - np.degrees(zenith(np.array([t + hours * HOUR]))[0]) + 180.0) % 360.0 - 180.0
+        t = (t + d / np.degrees(ref.OMEGA_EARTH)) % (86400.0 * 360.0 / E.SIDEREAL_RATE_DEG_PER_DAY)
+    return E.add_days(day0, t / 86400.0)
 
 
 # ------------------------------------------------------------------------ model and passes
