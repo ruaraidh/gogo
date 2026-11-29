@@ -14,17 +14,15 @@ patch epochs, heliocentric arc again. Here:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial
 
 import numpy as np
 import jax
 import jax.numpy as jnp
 
 from . import epoch
-from . import reference as ref
 from .core.dynamics import MU_SUN, kepler_propagate
 from .ephemeris import Body
-from .settings import PLANETS, DAY, HOUR, Scenario
+from .settings import PLANETS, DAY, Scenario
 
 K_ECL = np.array([0.0, 0.0, 1.0])
 

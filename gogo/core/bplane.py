@@ -91,7 +91,6 @@ def _encounter(scn: Scenario, model=None):
     nominal trajectory (its entry and exit epochs, the planet's radius, the incoming asymptote and the periapsis epoch of the conic at entry)."""
     if scn.flyby is not None:
         return design(scn)
-    from types import SimpleNamespace
     from .. import flyby as fb
     ch = scn.chain
     m = next((k for k, into in enumerate(ch.into) if into), None)

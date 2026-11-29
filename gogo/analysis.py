@@ -4,7 +4,7 @@ Thin layer over `gogo.core.analysis` that knows which engine passes belong to wh
 Doppler of one window are lost together)."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 

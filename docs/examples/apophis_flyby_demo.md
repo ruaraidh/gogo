@@ -8,7 +8,7 @@ to dm/s, on the Sun side, and a small manoeuvre at the end of each arc sends it 
 asteroid known at each closest approach, in real time and after the fact? How well are the manoeuvres reconstructed? What do GM and the solar
 radiation pressure scale become, and what do lidar and optical navigation add to Earth tracking?**
 
-How it is modelled (details in *principles / proximity* and *numeric*): the spacecraft is an arc relative to the body integrated numerically (gravity with GM
+How it is modelled (details in *principles / proximity* and *cached arcs*): the spacecraft is an arc relative to the body integrated numerically by didi (gravity with GM
 estimated, solar radiation pressure with Cr estimated); the manoeuvres are impulsive velocity changes at known times whose **execution errors are estimated
 parameters** (3 per manoeuvre, exact derivatives in the cache); the body is on an uncertain heliocentric Kepler arc. The arcs are designed by shooting
 (`proximity.arc_sequence`): the velocity at the start and every manoeuvre are those that make the arcs pass through the waypoints, here the corners of the rectangle.
@@ -45,7 +45,7 @@ from dataclasses import replace
 
 from gogo import Scenario, Station, Trajectory, Arc, Proximity, Prior, Pass, SmallBody, Srp, proximity as X, viz
 from gogo import scenario as sc          # `sc` also holds the lower-level functions that read the settings the interface lowers to
-from gogo.core import numeric as N                 # the cached numeric arcs of the proximity design
+from gogo.core import arc_cache as N               # the cached arcs of the proximity design (built by didi)
 from gogo.core import information as I
 from gogo.core.compile import compile_model
 from gogo.settings import AU
@@ -520,12 +520,12 @@ Reading: with the onboard data the execution error does not matter at all (the c
 ## 7 · Notes
 * **Changing the plan.** The observation windows are set in the *observation plan* cell of section 2 (start, duration, period and sample interval of the optical and the lidar windows; the Earth passes are the `ground` pass, `length`). The manoeuvre times are the arc lengths of the design
   (`durations_days` in section 1; a manoeuvre is at the end of every arc, and the times must be multiples of the integration step, which the design adjusts); the timeline and the markers follow.
-* The arcs are designed with the nominal GM and Cr; the knowledge is linear around that nominal arc (`core.numeric` gives the exact sensitivities, including to every
+* The arcs are designed with the nominal GM and Cr; the knowledge is linear around that nominal arc (the cached arc from didi gives the exact sensitivities, including to every
   manoeuvre), which is adequate while the uncertainty is small compared with the bending: a 50 % error on GM changes the deflection at a crossing by a large factor, so for
-  a non-linear check use the Monte Carlo helpers of `numeric` on a single arc.
+  a non-linear check propagate perturbed designs (`proximity.design_sequence`) and compare.
 * The cache has one grid for the whole sequence with the manoeuvres on grid nodes (the step divides every arc). A pass that contained a manoeuvre would see a kink in the
   Doppler; the schedule here has none (checked above).
-* Not modelled: the solar tide on the relative motion, irregular gravity of the body, spin and landmarks, thruster misalignment and the real force of every manoeuvre
+* Not modelled: irregular gravity of the body, spin and landmarks, thruster misalignment and the real force of every manoeuvre
   (here: an isotropic error plus a gain error), occultation by the body, light time.
 * The rectangle is written out explicitly above; `X.arc_sequence(small_body, probe, waypoints, durations_days, closest_km={arc: altitude})` builds a chain of arcs through any waypoints given in the Sun frame
   (x towards the Sun), solves the common height for the asked closest approaches, and warns about an impact, the mirror (far-side) branch and a manoeuvre inside a ground pass.

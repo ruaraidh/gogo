@@ -29,7 +29,7 @@ from ..frames import reported_rotation
 from . import backend
 from .compile import compile_trajectory
 from .geometry import station_body_fixed
-from .trajectory import Chain, KeplerJ2
+from .trajectory import KeplerJ2
 
 
 @jax.jit

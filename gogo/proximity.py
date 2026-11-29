@@ -26,7 +26,7 @@ import numpy as np
 import jax.numpy as jnp
 
 from . import reference as ref
-from .settings import (EarthSettings, Scenario, SpacecraftSettings, DAY)
+from .settings import (Scenario, SpacecraftSettings, DAY)
 
 @dataclass(frozen=True)
 class AsteroidSettings:
@@ -85,7 +85,6 @@ def _ecliptic(v, axes, obliquity_deg=None):
 
 def small_body_state(body, obliquity_deg=None):
     """Heliocentric ecliptic state of the small body at the epoch [km, km/s]."""
-    from .model import initial_state
     sp = body.as_spacecraft()
     v = np.asarray(getattr(sp, sp.state_form), float)
     if sp.state_form != "cartesian":

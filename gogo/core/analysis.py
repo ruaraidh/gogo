@@ -18,7 +18,7 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from .information import (NQ, _covariance_from_rows, _events_masked, _safe_sqrt, event_rows, nominal_states, pass_rows, rtn_axes, sigmas,
+from .information import (NQ, _covariance_from_rows, _events_masked, _safe_sqrt, event_rows, pass_rows, rtn_axes, sigmas,
                           state_covariance)
 from .sources import Sources, available_end
 
