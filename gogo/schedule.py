@@ -19,13 +19,14 @@ def build_model(scn: Scenario, body: int = 0):
 def transit_times(scn: Scenario, station_index: int, model=None) -> np.ndarray:
     """Meridian-transit times [s] of the nominal spacecraft at a station, from just before t = 0 to the end.
 
-    The station's meridian turns with the Earth of the scenario environment (BODY:EARTH); the spacecraft's geocentric right ascension is fixed
-    ('cruise') or drifts ('kepler': the Earth and the spacecraft move). Every transit is solved by fixed-point iteration
-    t <- t + wrap(RA(t) - meridian(t)) / Omega (both in ICRF axes; RA changes by degrees per day, the meridian by 360 deg per day)."""
+    A transit is when the spacecraft's geocentric right ascension equals that of the station's zenith (the station turns with the Earth of the
+    scenario environment, BODY:EARTH; both in ICRF axes: with the pole of date 0.2 deg from the ICRF pole this is the meridian to about 0.2 deg,
+    under a minute of time). The spacecraft's right ascension is fixed ('cruise') or drifts ('kepler': the Earth and the spacecraft move). Every
+    transit is solved by fixed-point iteration t <- t + wrap(RA(t) - zenith(t)) / Omega (RA changes by degrees per day, the zenith by 360 deg per day)."""
     from .ephemeris import Station
     from .epoch import seconds_past_j2000
     st = scn.stations[station_index]
-    meridian = Station(0.0, np.radians(st.lon_deg), 1.0, seconds_past_j2000(scn.start_epoch)).right_ascension
+    meridian = Station(np.radians(st.lat_deg), np.radians(st.lon_deg), st.radius_km, seconds_past_j2000(scn.start_epoch)).right_ascension
     model = None if scn.spacecraft[0].dynamics == "cruise" else (build_model(scn) if model is None else model)
     ra0 = np.radians(right_ascension_deg(scn)) if model is None else float(model.right_ascension(np.array([0.0]))[0])   # a flyby designs its state
     ra = (lambda t: np.full_like(t, ra0)) if model is None else model.right_ascension

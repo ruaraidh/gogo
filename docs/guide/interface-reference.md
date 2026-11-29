@@ -16,7 +16,7 @@ A study: `trajectories` ({name: Trajectory}, one per spacecraft), `stations`, `s
 | `start` | |
 | `duration` | `None` |
 | `end` | `None` |
-| `earth` | `EarthSettings(a_au=1.0, e=0.0167, varpi_deg=102.9, lam0_deg=None, obliquity_deg=23.439291111111114)` |
+| `earth` | `EarthSettings(obliquity_deg=23.439291111111114)` |
 
 ### `Station`
 
@@ -91,7 +91,7 @@ Motion relative to a small body: point-mass gravity of `small_body` and cannonba
 
 ### `Flyby`
 
-A gravity-assist flyby of `planet` ('venus' | 'mars' | 'earth') as a patched conic, DESIGNED from the encounter: the periapsis at the time `encounter`, the incoming excess speed `v_inf_kms`, its direction (`approach_az_deg` in the planet's orbit plane from its heliocentric velocity, towards its outward radial direction; `approach_el_deg` out of that plane) and the B-plane aim (`b_t_km`, `b_r_km`). The planetocentric arc runs between the two points `patch_radius_km` from the planet (default: its sphere of influence). The state at the start follows from the design, so a flyby trajectory has no state of its own. `lam0_deg`: mean longitude of the planet at the start (default: from the date).
+A gravity-assist flyby of `planet` ('venus' | 'mars' | 'earth') as a patched conic, DESIGNED from the encounter: the periapsis at the time `encounter`, the incoming excess speed `v_inf_kms`, its direction (`approach_az_deg` in the planet's orbit plane from its heliocentric velocity, towards its outward radial direction; `approach_el_deg` out of that plane) and the B-plane aim (`b_t_km`, `b_r_km`). The planetocentric arc runs between the two points `patch_radius_km` from the planet (default: its sphere of influence). The state at the start follows from the design, so a flyby trajectory has no state of its own. The planet's motion is DE440's (the scenario environment).
 
 | field | default |
 |---|---|
@@ -103,11 +103,10 @@ A gravity-assist flyby of `planet` ('venus' | 'mars' | 'earth') as a patched con
 | `approach_az_deg` | `0.0` |
 | `approach_el_deg` | `0.0` |
 | `patch_radius_km` | `None` |
-| `lam0_deg` | `None` |
 
 ### `Planetocentric`
 
-Two-body motion about the planet `planet` ('venus' | 'mars' | 'earth') on its heliocentric orbit: the arc of a flyby between two patches. It has no state of its own (it continues the arc before the patch). `lam0_deg`: mean longitude of the planet at the start of the scenario (default: from the date; the Earth of the scenario for 'earth').
+Two-body motion about the planet `planet` ('venus' | 'mars' | 'earth') on its heliocentric orbit: the arc of a flyby between two patches. It has no state of its own (it continues the arc before the patch). The planet's motion is DE440's (the scenario environment).
 
 | field | default |
 |---|---|
@@ -116,7 +115,6 @@ Two-body motion about the planet `planet` ('venus' | 'mars' | 'earth') on its he
 | `keprad` | `None` |
 | `axes` | `None` |
 | `planet` | |
-| `lam0_deg` | `None` |
 
 ### `Patch`
 
@@ -231,14 +229,10 @@ How late the data arrive: `delay` after the measurement. `mode`: 'streaming' (da
 
 ### `Earth`
 
-Earth's heliocentric Kepler orbit (used when dynamics = 'kepler').
+The Earth's ecliptic axes. The Earth's orbit and rotation come from the scenario environment (didi's DE440 and Earth rotation, `gogo.backends.environment`), not from settings.
 
 | field | default |
 |---|---|
-| `a_au` | `1.0` |
-| `e` | `0.0167` |
-| `varpi_deg` | `102.9` |
-| `lam0_deg` | `None` |
 | `obliquity_deg` | `23.439291111111114` |
 
 ### `SmallBody`

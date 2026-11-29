@@ -51,7 +51,7 @@ Moving the origin between the Earth and the Sun adds or subtracts the Earth's he
 <a id="earth_fixed"></a>
 #### `earth_fixed`
 
-Rotating frame of the stations. Origin: Earth centre. z: the rotation axis (as in the geocentric equatorial frame); x: towards the Greenwich meridian on the equator; y completes the set. Rotates by the Greenwich sidereal angle about z; stations are at `lat_deg`, `lon_deg` (east) and `radius_km` in it.
+Rotating frame of the stations. Origin: Earth centre. z: the mean pole of date; x: towards the Greenwich meridian on the mean equator of date; y completes the set (DBE-P `BODY:EARTH` of the scenario environment: didi's Earth rotation angle with UT1 = UTC and the IAU 1976 precession, no nutation). Stations are at `lat_deg`, `lon_deg` (east) and `radius_km` in it.
 
 <a id="line_of_sight_plane_of_sky"></a>
 #### `line_of_sight_plane_of_sky`
