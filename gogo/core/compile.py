@@ -22,6 +22,7 @@ import numpy as np
 import jax.numpy as jnp
 
 from .. import reference as ref
+from . import arc_cache as A
 from . import backend
 from . import observables as O
 from .dynamics import geo_iterations, kepler_iterations
@@ -184,13 +185,12 @@ def _impulses(scn: Scenario, reg: Registry, chains):
 
 def _proximity(scn: Scenario, reg: Registry):
     """Proximity operations around a small body: the small body on a heliocentric Kepler arc with an uncertain state, the spacecraft
-    relative to it on a cached numeric arc (point-mass gravity of the body, cannonball SRP), GM and Cr estimated, manoeuvres as impulses
-    inside the cache. Body 0 is the spacecraft (heliocentric state = body + relative), body 1 the small body.
+    relative to it on a cached arc built by the registered DBE-P back-end (didi's forces: the body's point mass, the Sun, cannonball SRP), GM
+    and Cr estimated, manoeuvres as impulses inside the cache. Body 0 is the spacecraft (heliocentric state = body + relative), body 1 the small body.
 
     The windows and the visibility of the ground tracking come from the nominal motion of this chain (`gogo.core.nominal`)."""
     import jax.numpy as jnp
     from .. import proximity as prox
-    from . import numeric as N
     if scn.accel_noise:
         raise NotImplementedError("random accelerations are not modelled in proximity operations (the relative arc has no impulse grid for them)")
     sp, sb = scn.spacecraft[0], scn.small_body
@@ -211,23 +211,21 @@ def _proximity(scn: Scenario, reg: Registry):
     mt = np.array([t_imp[k] for _, k in imp])
     p_nom = reg.p_nom
     dv = np.array([p_nom[j0:j0 + 3] for j0, _ in imp]).reshape(-1, 3)
-    h = ast.step_s if ast.step_s else N.nominal_step(xr[:3], xr[3:], ast.gm_km3s2, ast.step_factor)
-    build = backend.proximity_cache()
-    if build is not None:                                                                       # didi (step G2): the relative motion
-        h = N.grid_step(np.diff(np.concatenate([[0.0], mt, [scn.t_end]])), h)                  # depends on the body's state too
-        cache = build(xr, xa, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h, seconds_past_j2000(scn.start_epoch),
-                      name=sb.name)
-        cols = (tuple(range(8)) + tuple(j for j0, _ in imp for j in range(j0, j0 + 3))
-                + tuple(range(s_ast.start, s_ast.start + 6)))
-        return [Chain(None, s_rel.start, base=1, cache=0, cols=cols), chains[1]], t_imp, (cache,)
-    f = prox.force(ast, scn.t_end)
-    if len(imp):
-        h = N.grid_step(np.diff(np.concatenate([[0.0], mt, [scn.t_end]])), h)
-        cache = N.propagate_arcs(f, xr, theta, mt, dv, scn.t_end, h)
-    else:
-        cache = N.propagate_grid(f, xr, theta, scn.t_end, h)
-    cols = tuple(range(8)) + tuple(j for j0, _ in imp for j in range(j0, j0 + 3))               # the columns of the cache, in its order
+    h = ast.step_s if ast.step_s else A.nominal_step(xr[:3], xr[3:], ast.gm_km3s2, ast.step_factor)
+    h = A.grid_step(np.diff(np.concatenate([[0.0], mt, [scn.t_end]])), h)                      # the impulses on the grid
+    cache = _proximity_builder()(xr, xa, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h, seconds_past_j2000(scn.start_epoch),
+                                 name=sb.name)                                                 # the relative motion depends on the body's state too
+    cols = (tuple(range(8)) + tuple(j for j0, _ in imp for j in range(j0, j0 + 3))
+            + tuple(range(s_ast.start, s_ast.start + 6)))
     return [Chain(None, s_rel.start, base=1, cache=0, cols=cols), chains[1]], t_imp, (cache,)
+
+
+def _proximity_builder():
+    """The registered builder of the cached relative arc (gogo registers didi's, `gogo.backends.didi_proximity`): the core has no integrator."""
+    build = backend.proximity_cache()
+    if build is None:
+        raise RuntimeError("no proximity builder is registered: import gogo (it registers gogo.backends.didi_proximity)")
+    return build
 
 
 def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float):
@@ -235,7 +233,6 @@ def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float
     (position, velocity) sigmas or a 6 x 6 root), may make manoeuvres on the way, and **arrives** at the small body of the scenario at the epoch
     `arrival_s` [s], where proximity operations begin; manoeuvres after the arrival are made in the proximity arc. See `Handover`."""
     from .. import proximity as prox
-    from . import numeric as N
     if scn.small_body is None:
         raise ValueError("a handover needs a proximity scenario (`small_body=`)")
     if scn.accel_noise:
@@ -273,25 +270,19 @@ def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float
         tp = tk
     xa_arr = np.asarray(seg.propagate(jnp.asarray(xa), arrival_s))                                    # the body at the arrival
     xr0 = np.asarray(seg.propagate(x, arrival_s - tp)) - xa_arr                                        # relative state at the arrival
-    h0 = ast.step_s if ast.step_s else N.nominal_step(xr0[:3], xr0[3:], ast.gm_km3s2, ast.step_factor)
-    h = N.grid_step(np.diff(np.concatenate([[arrival_s], mt, [scn.t_end]])), h0)
+    h0 = ast.step_s if ast.step_s else A.nominal_step(xr0[:3], xr0[3:], ast.gm_km3s2, ast.step_factor)
+    h = A.grid_step(np.diff(np.concatenate([[arrival_s], mt, [scn.t_end]])), h0)
     cols = (s_dyn.start, s_dyn.start + 1) + tuple(j for j0, _ in post for j in range(j0, j0 + 3))
-    build = backend.proximity_cache()
-    if build is not None:                                                                       # didi (step G2); its last 6 columns are
-        cache = build(xr0, xa_arr, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h,      # the body's state at the arrival
-                      seconds_past_j2000(scn.start_epoch), t_start=arrival_s, name=sb.name)
-        return ([Chain(seg, s_h.start, impulses=pre, base=1, cache=0, cols=cols, arrive=0, base_cols=True), chains[1]],
-                np.concatenate([[arrival_s], np.asarray(t_all, float)]), (cache,))
-    f = prox.force(ast, scn.t_end)
-    cache = N.propagate_arcs(f, xr0, theta, mt, dv, scn.t_end, h, t_start=arrival_s)
-    return ([Chain(seg, s_h.start, impulses=pre, base=1, cache=0, cols=cols, arrive=0), chains[1]],
+    cache = _proximity_builder()(xr0, xa_arr, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h,   # its last 6 columns are
+                                 seconds_past_j2000(scn.start_epoch), t_start=arrival_s, name=sb.name)            # the body's state at the arrival
+    return ([Chain(seg, s_h.start, impulses=pre, base=1, cache=0, cols=cols, arrive=0, base_cols=True), chains[1]],
             np.concatenate([[arrival_s], np.asarray(t_all, float)]), (cache,))
 
 
 def arrival_bodies(x_helio, prior_sigma, arrival_s: float):
     """Bodies of a spacecraft that cruises on a heliocentric Kepler arc and **arrives** at the small body of a proximity scenario at the
     epoch `arrival_s` [s], where proximity operations begin (a handover: the state relative to the small body at the arrival, and its
-    sensitivity to the heliocentric epoch state and to everything else, are the start of the cached numeric arc).
+    sensitivity to the heliocentric epoch state and to everything else, are the start of the cached arc).
 
     `x_helio`: heliocentric ecliptic state of the spacecraft at the scenario epoch [km, km/s]; `prior_sigma`: (position, velocity) 1-sigma or
     a 6 x 6 prior factor in the same axes (both rotated to the model's ICRF axes here). The scenario supplies the small body (state, prior, GM, SRP), the manoeuvres (before the arrival they are made in the

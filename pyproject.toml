@@ -4,7 +4,7 @@ version = "0.0.1"
 description = "Fast, differentiable covariance analysis for deep-space orbit determination knowledge"
 requires-python = ">=3.10"
 dependencies = ["numpy", "scipy", "jax", "dbep @ git+https://github.com/ruaraidh/dbep.git@2790a9b5fe4ab2a8849dea2d8060245060ee98e7",   # dbep 0.9.0 (DBE-P/0.9); not on PyPI
-                "didi @ git+https://github.com/ruaraidh/didi.git@ba0081e692b1c4bb4beb9bb23ff0d23ee72c7355"]   # ruaraidh/didi#10 (Earth rotation, timescales): step G3; re-pin to didi main once merged
+                "didi @ git+https://github.com/ruaraidh/didi.git@dc6adf27442735d4c49024d3b9d9af1ac55b958f"]   # didi main: Earth rotation and timescales (ruaraidh/didi#10), step G3
 
 [project.optional-dependencies]
 test = ["pytest", "mpmath"]

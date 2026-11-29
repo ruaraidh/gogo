@@ -2,7 +2,7 @@
 
 A spacecraft orbiting an asteroid: the body is on a heliocentric Kepler orbit that is not well known, its GM is uncertain,
 the spacecraft feels the body's gravity and solar radiation pressure whose scale is uncertain too. This is built on the
-[numerical backend](numeric.md) and on the multi-body machinery.
+[cached arcs from a numerical back-end](numeric.md) (didi) and on the multi-body machinery.
 
 ## Model
 
@@ -66,8 +66,8 @@ Sun direction a 1.5 km orbit is lost within weeks at this area-to-mass ratio). O
 
 ## Sequences of arcs and manoeuvres (flyby sequences)
 
-`Impulse`s between the arcs of the trajectory (the Sun-frame designs give `axes="ecliptic"`) are accepted: the relative arc is then a **sequence of arcs** on the numerical backend
-(`numeric.propagate_arcs`), the execution error of every manoeuvre (isotropic `sigma_kms` per axis plus `sigma_gain` along the burn) is three estimated parameters, and the
+`Impulse`s between the arcs of the trajectory (the Sun-frame designs give `axes="ecliptic"`) are accepted: the relative arc is then a **sequence of arcs** from didi
+(impulses as its `dv` control), the execution error of every manoeuvre (isotropic `sigma_kms` per axis plus `sigma_gain` along the burn) is three estimated parameters, and the
 parameter vector becomes
 
 $$

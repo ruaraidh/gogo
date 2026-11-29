@@ -25,7 +25,7 @@ nav:
       - Weights: principles/weights.md
       - Biases and nuisance parameters: principles/biases.md
       - Dynamics and sensitivities: principles/dynamics.md
-      - Numerical propagation backend: principles/numeric.md
+      - Cached arcs from a numerical back-end: principles/numeric.md
       - Proximity operations around a small body: principles/proximity.md
       - The redesigned core (in progress): principles/core.md
       - "Accuracy, the square-root form": principles/accuracy.md
