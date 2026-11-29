@@ -2,7 +2,7 @@
 
 ## What is not modelled
 
-- **Light time:** not modelled. **Occultation:** only for lunar orbiters, whose ground passes are cut where the Moon hides the spacecraft (each visible arc then has its own per-pass bias); elsewhere windows are specified or come from the elevation mask.
+- **Light time:** not modelled (planned: roadmap row L). **Occultation:** only for lunar orbiters, whose ground passes are cut where the Moon hides the spacecraft (each visible arc then has its own per-pass bias); elsewhere windows are specified or come from the elevation mask.
 - **Perturbations on the Earth orbiter:** two-body plus an optional secular J2 (`Kepler(j2=True)`: valid for high orbits, not LEO); no Moon, Sun, SRP or drag; spherical rotating Earth, pole along z.
 - **Mixed dynamics kinds** in one scenario; **prior correlation between bodies**.
 - **Reference solver and `gogo.analysis`** are single-body: they report body 0.
@@ -37,6 +37,7 @@
 | G4 | random accelerations in RTN axes, manoeuvre time errors (DBE-P rule 7), noise and time errors in proximity operations | done |
 | G5 | lunar orbiters, Moon occultation of ground passes, landmarks on the Moon with its orientation estimated | done |
 | 7 | coloured noise | open |
+| L | simple geometric light time in the observation models: a ground pass at receive time t observes the spacecraft at t − ρ/c (one-way down; round trip for two-way), so pass times on the Earth map to the right events at the spacecraft (manoeuvres, arc boundaries, landmarks) | open (noted 2026-11-29) |
 | C | proximity dynamics: landmarks and orientation on the Moon done (G5); a small body's spin and landmarks | open |
 
 `ROADMAP.md` in the repository root holds the full plan, design findings, and results per phase.
