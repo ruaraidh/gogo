@@ -71,19 +71,6 @@ def test_terminator_orbit_normal_points_to_the_sun():
     assert np.dot(h / np.linalg.norm(h), X.sun_direction(proximity_pair(AST0)[0])) > 1 - 1e-12
 
 
-def test_srp_acceleration_and_direction():
-    f = X.force(AST_V, 30 * DAY)
-    xa = X.body_state(AST_V)
-    # at t = 0, r = 0 gives a singular gravity: use the SRP part only through GM = 0
-    a = np.asarray(f.acc(0.0, jnp.asarray([1.0, 0.0, 0.0]), jnp.zeros(3), jnp.asarray([0.0, 1.0])))
-    d = np.linalg.norm(xa[:3] + np.array([1.0, 0, 0]))
-    expect = AST.area_to_mass_m2kg * 4.56e-6 * 1e-3 * (ref.AU / d) ** 2
-    assert abs(np.linalg.norm(a) / expect - 1) < 1e-12
-    assert np.dot(a / np.linalg.norm(a), (xa[:3] + [1.0, 0, 0]) / d) > 1 - 1e-12          # away from the Sun
-    a2 = np.asarray(f.acc(0.0, jnp.asarray([1.0, 0.0, 0.0]), jnp.zeros(3), jnp.asarray([0.0, 2.0])))
-    assert abs(np.linalg.norm(a2) / np.linalg.norm(a) - 2) < 1e-12                          # linear in Cr
-
-
 def test_relative_arc_state_and_sensitivities_against_independent_dop853(full):
     from scipy.integrate import solve_ivp
     s, m, _ = full

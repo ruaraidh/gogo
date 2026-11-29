@@ -27,7 +27,7 @@ T_EPOCH = 946728069.184                       # 2030-01-01 TDB s past J2000 (the
 
 
 def body():
-    return X.body_state(AST)                     # the small body relative to the Sun (ecliptic axes: the forces do not depend on the axes)
+    return X.body_state(X.asteroid_view(*proximity_pair(AST)))    # the small body relative to the Sun (ecliptic: the forces do not depend on the axes)
 
 
 def reference(x0, man_t, man_dv, ts):
