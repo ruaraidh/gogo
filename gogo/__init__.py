@@ -13,7 +13,7 @@ from .spec import (AccelNoise, Arc, Cruise, Earth, Event, Flyby, Impulse, Kepler
 from .cache import enable_cache
 from .units import Duration, days, hours, minutes, seconds
 
-__all__ = ["AccelNoise", "Arc", "Cruise", "Earth", "Event", "Flyby", "Impulse", "Kepler", "Latency", "Pass", "Patch", "Planetocentric", "Prior", "Proximity", "Scenario", "SmallBody",
+__all__ = ["AccelNoise", "Arc", "Cruise", "Earth", "Event", "Flyby", "Impulse", "Kepler", "Landmark", "Latency", "MoonOrientation", "Pass", "Patch", "Planetocentric", "Prior", "Proximity", "Scenario", "SmallBody",
            "Srp", "Station", "Trajectory", "from_legacy", "enable_cache", "Duration", "days", "hours", "minutes", "seconds"]
 
 

@@ -202,7 +202,6 @@ def _proximity(scn: Scenario, reg: Registry):
     and Cr estimated, manoeuvres as impulses inside the cache. Body 0 is the spacecraft (heliocentric state = body + relative), body 1 the small body.
 
     The windows and the visibility of the ground tracking come from the nominal motion of this chain (`gogo.core.nominal`)."""
-    import jax.numpy as jnp
     from .. import proximity as prox
     sp, sb = scn.spacecraft[0], scn.small_body
     ast_ecl = prox.asteroid_view(sb, sp)                                       # the proximity description is in ecliptic axes
