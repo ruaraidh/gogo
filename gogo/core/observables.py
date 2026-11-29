@@ -155,7 +155,8 @@ for _o in (Observable("range", h_range, 1, 1, "km"), Observable("doppler", h_dop
            Observable("delta_dor", h_delta_dor, 1, 2, "s"), Observable("angles", h_angles, 2, 1, "rad"),
            Observable("isl_range", h_isl_range, 1, 0, "km", True), Observable("isl_rate", h_isl_rate, 1, 0, "km/s", True),
            Observable("isl_angles", h_isl_angles, 2, 0, "rad", True),
-           Observable("target_angles", h_target_angles, 2, 0, "rad")):
+           Observable("target_angles", h_target_angles, 2, 0, "rad"),
+           Observable("landmark", h_target_angles, 2, 0, "rad")):         # the direction to a landmark (ctx.rt), as to a flyby target
     _REGISTRY.append(_o)
 BUILTIN = tuple(o.name for o in _REGISTRY)
 
@@ -176,5 +177,21 @@ def state_jacobian(obs, ctx: LinkContext, x, body=0, body2=0):
         if o.pair:
             return lambda: (lambda da, db: put(da, body) + put(db, body2))(*jax.jacfwd(o.h, argnums=(1, 2))(ctx, xa, xb))
         return lambda: put(jax.jacfwd(o.h, argnums=1)(ctx, xa), body)
+
+    return jax.lax.switch(obs, [branch(o) for o in observables()])
+
+
+def target_jacobian(obs, ctx: LinkContext, x, body=0):
+    """dh/d(ctx.rt) of the observable with registry index `obs`, shape (M, 3): how the measurement moves with the target it looks at (a
+    landmark, whose position depends on parameters: its own offset and the body's orientation). Zero for the observables that do not use it."""
+    M = max_dim()
+    xa = jax.lax.dynamic_slice(x, (6 * jnp.asarray(body, jnp.int32),), (6,))
+
+    def branch(o):
+        if o.pair:
+            return lambda: jnp.zeros((M, 3))
+        def f(rt):
+            return o.h(ctx._replace(rt=rt), xa)
+        return lambda: jnp.pad(jax.jacfwd(f)(ctx.rt), ((0, M - o.dim), (0, 0)))
 
     return jax.lax.switch(obs, [branch(o) for o in observables()])

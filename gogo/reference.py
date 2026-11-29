@@ -517,6 +517,7 @@ OBSERVABLE_INFO = {
     "delta_dor": (1, 2, dh_delta_dor),
     "angles": (2, 1, dh_angles),
     "target_angles": (2, 0, dh_target_angles),
+    "landmark": (2, 0, None),            # lunar orbiters: the core engine only
 }
 
 

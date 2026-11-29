@@ -8,7 +8,7 @@ from gogo import settings as S
 from gogo.settings_docs import CLASS_DOCS, FIELD_DOCS
 
 ROOT = Path(__file__).resolve().parents[1]
-INTERNAL = {"station_index", "body_index", "body_a_index", "body_b_index", "station_indices"}
+INTERNAL = {"station_index", "body_index", "body_a_index", "body_b_index", "station_indices", "landmark_index"}
 
 
 def settings_classes():

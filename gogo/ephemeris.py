@@ -83,3 +83,17 @@ class Station:
         """(n,) right ascension [rad] of the station's meridian in ICRF axes."""
         r, _ = self.state(t)
         return np.arctan2(r[:, 1], r[:, 0])
+
+
+@functools.lru_cache(maxsize=8)
+def _body_point(axes: str, centre: str):
+    env = environment()
+    rot = lambda t: env.pose(dbep.Frame(centre, axes), dbep.Frame(centre), t)
+    return jax.jit(jax.vmap(lambda x, t: apply_pose(rot(t), x), in_axes=(None, 0)))
+
+
+def moon_point(lat, lon, radius, t_epoch: float, t) -> np.ndarray:
+    """(n, 3) position [km] relative to the Moon's centre, ICRF, of a point fixed in BODY:MOON at latitude, east longitude [rad] and radius."""
+    t = np.atleast_1d(np.asarray(t, float))
+    x = jnp.asarray(station_body_fixed(lat, lon, radius))
+    return np.asarray(_body_point("BODY:MOON", "MOON")(x, jnp.asarray(float(t_epoch) + t)))[:, :3]

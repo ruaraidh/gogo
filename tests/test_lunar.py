@@ -94,3 +94,28 @@ def test_tracking_teaches_the_orbit_and_the_reference_solver_refuses_it(low):
     assert "lunar orbit" in text and "period 1.96 h" in text
     with pytest.raises(NotImplementedError, match="lunar"):
         sc.evolution(low, engine="reference")
+
+
+def test_passes_are_cut_where_the_moon_hides_the_spacecraft(low):
+    """Every window is an arc where the station sees the orbiter, and the gaps inside a pass are where the Moon is in the way: checked with the
+    line of sight built independently (the environment's Moon and station, a scipy integration of the orbit), at the middle of every arc and gap."""
+    from gogo.schedule import numbered_windows
+    w = numbered_windows(low, low.tracking[0])
+    traj = compile_trajectory(low).trajectory
+    x0 = np.asarray(traj.p_nom[:6])
+    rhs = lambda t, y: np.concatenate([y[3:], -ref.MU_MOON * y[:3] / np.linalg.norm(y[:3]) ** 3])
+    t0 = seconds_past_j2000(START)
+    st = EphStation(np.radians(40.4), np.radians(-4.25), 6378.137, t0)
+
+    def clearance(t):
+        r = solve_ivp(rhs, (0.0, t), x0, method="DOP853", rtol=1e-12, atol=1e-10).y[:3, -1]
+        rs = state("EARTH", "MOON", t0, t)[0][:3] + st.state(t)[0][0]
+        d = r - rs
+        s = np.clip(-(rs @ d) / (d @ d), 0.0, 1.0)
+        return np.linalg.norm(rs + s * d) - ref.R_MOON
+
+    same = [(a, b, c) for (n1, a, b), (n2, c, _) in zip(w, w[1:]) if n1 == n2]
+    assert len(same) >= 4                                                                 # every 6 h pass has gaps (a 1.96 h orbit)
+    for a, b, c in same[:4]:
+        assert clearance(0.5 * (a + b)) > 0 and clearance(0.5 * (b + c)) < 0              # seen in the arc, hidden in the gap
+        assert 30 * 60 < c - b < 60 * 60                                                   # an occultation of 30 to 60 minutes

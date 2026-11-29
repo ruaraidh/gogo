@@ -388,6 +388,38 @@ class AccelerationNoiseSettings:
         return cls(**{**_preset_fields(ACCEL_NOISE_PRESETS, "accel_noise", name), **overrides})
 
 
+@dataclass(frozen=True)
+class LandmarkSettings:
+    """A landmark on the Moon (G5): a point fixed in the Moon's body-fixed axes (BODY:MOON of the scenario environment, the IAU mean-Earth frame) at
+    `lat_deg`, `lon_deg` (east) and `radius_km` from its centre, seen by an onboard camera (events with `observable='landmark'`). `sigma_km`:
+    1-sigma per body-fixed axis of its position, estimated (0: known)."""
+    name: str
+    lat_deg: float
+    lon_deg: float
+    radius_km: float = 1737.4
+    sigma_km: float = 0.0
+
+    def __post_init__(self):
+        if self.sigma_km < 0:
+            raise ValueError(f"landmark {self.name!r}: sigma_km must not be negative")
+        if not -90.0 <= self.lat_deg <= 90.0:
+            raise ValueError(f"landmark {self.name!r}: lat_deg is between -90 and 90")
+
+
+@dataclass(frozen=True)
+class MoonOrientationSettings:
+    """The Moon's orientation estimated with landmark data: 1-sigma [deg] of the constant terms of the prime meridian (`w0_sigma_deg`, the
+    rotation phase) and of the pole's right ascension and declination (`ra0_sigma_deg`, `dec0_sigma_deg`), the parameters orient:MOON:W0, ra0,
+    dec0 of the scenario environment (didi's IAU Moon), about their nominal values. 0: known."""
+    w0_sigma_deg: float = 0.0
+    ra0_sigma_deg: float = 0.0
+    dec0_sigma_deg: float = 0.0
+
+    @property
+    def sigmas_rad(self) -> np.ndarray:
+        return np.radians([self.w0_sigma_deg, self.ra0_sigma_deg, self.dec0_sigma_deg])
+
+
 @dataclass(frozen=True, kw_only=True)
 class EventSettings:
     """Discrete measurements (delta-DOR sessions, optical images): point masses in time, not passes.
@@ -412,8 +444,11 @@ class EventSettings:
                                             # highest minimum elevation over the stations) around the transit of
                                             # stations[0] and dropped on days without common visibility; explicit
                                             # `times_days` are only filtered
+    landmark: str | None = None             # observable 'landmark': NAME of the landmark seen (`Scenario.landmarks`); with
+                                            # `visibility_mask_deg` (default 30) the minimum elevation of the spacecraft above its horizon
     station_indices: tuple = field(default=(), repr=False)   # set by Scenario (internal)
     body_index: int = field(default=0, repr=False)           # set by Scenario (internal)
+    landmark_index: int = field(default=-1, repr=False)      # set by Scenario (internal)
 
     def __post_init__(self):
         if bool(self.times_days) == (self.first_day is not None):
@@ -476,6 +511,8 @@ class Scenario:
     flyby: FlybySettings | None = None      # patched-conic flyby of a planet (dynamics 'kepler'); see FlybySettings
     small_body: SmallBodySettings | None = None   # the centre of a proximity scenario (`dynamics='proximity'`); one spacecraft is supported
     chain: object = None                    # internal: set by the interface (`gogo.spec`) for a trajectory with explicit patches (a hashable callable of the core)
+    landmarks: tuple = ()                   # LandmarkSettings: points on the Moon seen by an onboard camera (lunar orbiters)
+    moon_orientation: MoonOrientationSettings | None = None   # the Moon's orientation estimated (lunar orbiters with landmarks); None: known
 
     def __post_init__(self):
         """Resolve the epochs (start, end, duration), the names of stations and bodies (errors list the valid names) and store their
@@ -560,7 +597,25 @@ class Scenario:
                     for k, t in enumerate(self.tracking))
         lks = tuple(replace(lk, body_a_index=body(lk.body_a, f"links[{k}]"), body_b_index=body(lk.body_b, f"links[{k}]"))
                     for k, lk in enumerate(self.links))
-        evs = tuple(replace(ev, station_indices=tuple(station(n, f"events[{k}]") for n in ev.stations), body_index=body(ev.body, f"events[{k}]"))
+        lm = [x.name for x in self.landmarks]
+        if len(set(lm)) != len(lm):
+            raise ValueError(f"landmark names must be unique, got {lm}")
+        if (self.landmarks or self.moon_orientation is not None) and any(b.dynamics != "lunar" for b in self.spacecraft):
+            raise ValueError("landmarks and the Moon's orientation are for lunar orbiters (`Kepler(central='moon')`, dynamics 'lunar')")
+
+        def landmark(ev, who):
+            if ev.observable != "landmark":
+                if ev.landmark is not None:
+                    raise ValueError(f"{who}: `landmark` is for observable 'landmark', not {ev.observable!r}")
+                return -1
+            if ev.landmark not in lm:
+                raise ValueError(f"{who}: observable 'landmark' needs `landmark`, the name of one of the landmarks {lm}")
+            if ev.stations:
+                raise ValueError(f"{who}: a landmark is seen onboard: `stations=()`")
+            return lm.index(ev.landmark)
+
+        evs = tuple(replace(ev, station_indices=tuple(station(n, f"events[{k}]") for n in ev.stations), body_index=body(ev.body, f"events[{k}]"),
+                            landmark_index=landmark(ev, f"events[{k}]"))
                     for k, ev in enumerate(self.events))
         object.__setattr__(self, "tracking", trk)
         object.__setattr__(self, "links", lks)

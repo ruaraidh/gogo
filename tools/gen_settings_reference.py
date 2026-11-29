@@ -14,8 +14,9 @@ from gogo import settings as S                       # noqa: E402
 from gogo.settings_docs import CLASS_DOCS, FIELD_DOCS   # noqa: E402
 
 ORDER = ["Scenario", "SpacecraftSettings", "EarthSettings", "StationSettings", "TrackingSettings", "LinkSettings",
-         "EventSettings", "ManoeuvreSettings", "ExecutionError", "AccelerationNoiseSettings", "FlybySettings", "SmallBodySettings", "SrpSettings"]
-INTERNAL = {"station_index", "body_index", "body_a_index", "body_b_index", "station_indices"}
+         "EventSettings", "ManoeuvreSettings", "ExecutionError", "AccelerationNoiseSettings", "FlybySettings", "SmallBodySettings", "SrpSettings",
+         "LandmarkSettings", "MoonOrientationSettings"]
+INTERNAL = {"station_index", "body_index", "body_a_index", "body_b_index", "station_indices", "landmark_index"}
 
 # what a field holds, when it is another table, and what a name refers to
 CONTAINS = {

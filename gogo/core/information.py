@@ -94,6 +94,12 @@ def sensitivity(model: Model, arcs, t, station, station2, obs, body=0, body2=0, 
     x, G0 = model.trajectory.sensitivity(arcs, t)                      # (6N,), (6N, n) = Psi S
     ctx = model.geometry.link_context(t, station, station2)
     G = O.state_jacobian(obs, ctx, x, body, body2) @ G0
+    g = model.geometry
+    if g.landmarks is not None and (g.lm[0] >= 0 or g.lm[1] >= 0):     # a landmark's position depends on parameters (G5): dh/drt drt/dp S
+        p0 = model.trajectory.p_nom
+        Jrt = jax.jacfwd(lambda p: g.landmark_position(t, station, p))(p0)                  # (3, n)
+        s = model.trajectory.scale
+        G = G + O.target_jacobian(obs, ctx, x, body) @ (Jrt * s[None, :] if s.ndim == 1 else Jrt @ s)
     if model.bias_base < 0:
         return G
     # shared bias of the group: one parameter per component of the observable, entering the measurement with weight 1

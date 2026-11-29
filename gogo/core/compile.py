@@ -427,6 +427,24 @@ def _bodies(scn: Scenario, reg: Registry):
     return chains, t_imp, ()
 
 
+def _landmarks(scn: Scenario, reg: Registry):
+    """(positions (L, 3) [km] in BODY:MOON or None, (first parameter of the landmark offsets or -1, of the Moon's orientation offsets or -1)):
+    the landmarks of a lunar orbiter (G5) and the parameters their observations depend on, added to the registry when they are estimated."""
+    if not scn.landmarks:
+        return None, (-1, -1)
+    pos = np.array([[l.radius_km * np.cos(np.radians(l.lat_deg)) * np.cos(np.radians(l.lon_deg)),
+                     l.radius_km * np.cos(np.radians(l.lat_deg)) * np.sin(np.radians(l.lon_deg)),
+                     l.radius_km * np.sin(np.radians(l.lat_deg))] for l in scn.landmarks])
+    j_lm = j_or = -1
+    if any(l.sigma_km > 0 for l in scn.landmarks):
+        j_lm = reg.add(Param("landmarks", np.zeros(3 * len(scn.landmarks)), np.repeat([l.sigma_km for l in scn.landmarks], 3), "landmark",
+                             labels=[f"{l.name}.d{c}" for l in scn.landmarks for c in "xyz"])).start
+    mo = scn.moon_orientation
+    if mo is not None and np.any(mo.sigmas_rad > 0):
+        j_or = reg.add(Param("moon.orientation", np.zeros(3), mo.sigmas_rad, "orientation", labels=["moon.W0", "moon.ra0", "moon.dec0"])).start
+    return pos, (j_lm, j_or)
+
+
 def compile_trajectory(scn: Scenario) -> Compiled:
     """Trajectory (one chain per spacecraft) and registry (the epoch state of every spacecraft, in the order of `scn.spacecraft`)."""
     _refuse(scn)
@@ -456,6 +474,7 @@ def compile_model(scn: Scenario, events=None, bodies=None):
         bias_base = reg.n
         reg.add(Param("shared_bias", np.zeros(len(sigmas) * bias_dim), np.repeat(sigmas, bias_dim), "bias",
                       labels=[f"shared_bias[{g}].{c}" for g in range(len(sigmas)) for c in range(bias_dim)]))
+    landmarks, lm = _landmarks(scn, reg)
     dyn = scn.spacecraft[0].dynamics
     heliocentric = scn.flyby is not None or dyn in ("kepler", "proximity")
     kind = "kepler" if heliocentric else dyn                                     # 'lunar': the Earth moves about the Moon-centred origin
@@ -463,6 +482,6 @@ def compile_model(scn: Scenario, events=None, bodies=None):
     t_epoch = seconds_past_j2000(scn.start_epoch)
     geom = Geometry([np.radians(s.lat_deg) for s in scn.stations], [np.radians(s.lon_deg) for s in scn.stations],
                     [s.radius_km for s in scn.stations], env=backend.environment(), t_epoch=t_epoch, kind=kind,
-                    planet=planet)
+                    planet=planet, landmarks=landmarks, lm=lm)
     traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch))
     return Model(traj, geom, reg, bias_base, bias_dim), sources

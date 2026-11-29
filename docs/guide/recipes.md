@@ -211,6 +211,29 @@ k_cor = np.linalg.norm(correlated.evolution(grid=hours(12)).sigma_rtn[-1])
 assert k_ind > 0 and k_cor > 0 and k_ind != k_cor
 ```
 
+## A lunar orbiter with landmarks
+
+`Kepler(central="moon")` is a lunar orbiter (two-body about the Moon, its state relative to the Moon, `origin="moon"`), tracked from the Earth; a
+ground pass is cut where the Moon hides the spacecraft. `Landmark`s are points on the Moon (in its body-fixed axes) that an onboard camera sees:
+an `Event` with `observable="landmark"` measures the direction from the spacecraft to one, at the times asked for when the spacecraft is above the
+landmark's horizon by `visibility_mask_deg` (default 30). A landmark's position (`sigma_km`) and the Moon's orientation (`MoonOrientation`, the
+rotation phase and the pole) can be estimated.
+
+```python
+from gogo import Landmark, MoonOrientation, Event
+from gogo.units import minutes
+
+orbiter = Trajectory(Arc("orbit", Kepler(central="moon", kepler=(1837.4, 0.01, 90.0, 30.0, 0.0, 0.0), origin="moon", axes="equatorial")),
+                     prior=Prior(position_km=1.0, velocity_kms=1e-3))
+crater = Landmark("crater", lat_deg=45.0, lon_deg=-40.0, sigma_km=0.1)
+lunar = Scenario(trajectories={"lo": orbiter}, stations=(Station("madrid", lat_deg=40.4, lon_deg=-4.25),),
+                 sources=(Pass.preset("deep_space", name="mad", observable="doppler+range", station="madrid", length=hours(6)),
+                          Event(name="camera", observable="landmark", stations=(), landmark="crater", sigma=1e-4, first=minutes(1), every=minutes(1),
+                                visibility_mask_deg=10.0)),
+                 start="2030-01-01T00:00:00", duration=days(3), landmarks=(crater,), moon_orientation=MoonOrientation(0.01, 0.01, 0.01))
+print(lunar.describe())
+```
+
 ## The methods and where the rest is
 
 | Method | Does |
