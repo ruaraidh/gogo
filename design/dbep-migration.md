@@ -168,6 +168,17 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   scenario; warm evolution cruise 4.3 -> 7.0 ms, Earth orbiter 52.5 -> 5.6 ms, Kepler 74.3 -> 16.6 ms, flyby 183 -> 27 ms. Next (part 2): the legacy integrator (`core/numeric.py`, `_dop853.py`) and
   the proximity design's use of it.
 
+- **G3, part 2 (2026-11-29): no integrator in gogo.** `core/numeric.py` (the fixed-step RK8 with variational equations) and `core/_dop853.py` are
+  removed, with the tests of the integrator (`tests/test_numeric.py`). What the chain needs of a cached arc, the reader (`Trajectory`, quintic
+  Hermite interpolation, `grid_step`, `nominal_step`), is `core/arc_cache.py` (`tests/test_arc_cache.py`). `compile` requires the registered
+  proximity builder (didi). The design of arc sequences (`proximity.design_sequence`, `arc_sequence`) targets with didi too: each Newton step
+  from the arc ends (`didi_proximity.arc_ends`: the same steps and chaining as the cache, without dense output), the cache built once for the
+  result, so a design and the scenario made from it see the same forces (didi's: the Sun's tide is new to the design). didi's adapter is
+  keyed by (body, step), its GM always a parameter, so the design's continuation in GM compiles once. Independent checks: didi's cache with
+  impulses against an independent DOP853 of the same forces (state 1e-6 km, impulse columns against central differences, 2e-4), a design
+  hits its waypoints in that integration (1e-6 km) and in its own cache (1e-10 km). Cost: a warm `arc_sequence` 1.8 s (17.8 s when every
+  Newton step built a full cache). Golden results unchanged (they hold no design).
+
 ## Acceptance for every step
 
 - the golden tests hold at the existing family tolerances where the maths is unchanged (a refactor); where the physics changes on purpose the affected
