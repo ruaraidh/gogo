@@ -8,7 +8,7 @@ from dataclasses import replace
 from scipy.integrate import solve_ivp
 
 from gogo import proximity as X
-from core_api import E
+from core_api import E, param_rotation
 from gogo.core import numeric as N
 from gogo.proximity import AsteroidSettings
 from gogo.settings import StationSettings, TrackingSettings, ManoeuvreSettings, ExecutionError
@@ -99,13 +99,14 @@ def test_proximity_model_layout_and_state_with_manoeuvres():
     m = E.model_from_scenario(s)
     assert m.trajectory.caches and len(m.trajectory.t_imp) == 2
     p = np.asarray(m.p_nom)
-    assert np.allclose(p[:6], X0) and np.isclose(p[6], GM)
+    B = param_rotation(m)                                                              # the model's parameters are ICRF; X0 is ecliptic
+    assert np.allclose((B.T @ p)[:6], X0) and np.isclose(p[6], GM)
     assert m.bias_base == 14 + 6 and p.shape[0] == 14 + 6 + 1                         # [rel 6, GM, Cr, body 6, dv 6, biases]
     S = np.asarray(m.scale)
     assert S[14, 14] > 0                    # execution error prior on the first velocity change
     ts = np.array([1.0, 2.5, 4.5, 5.9]) * DAY
     got = np.array([np.asarray(E.spacecraft_state(m, t, m.p_nom)) for t in ts])
-    ref = reference(X0, MT, np.asarray(m.p_nom[14:20]).reshape(2, 3), ts)
+    ref = reference(X0, MT, (B.T @ np.asarray(m.p_nom))[14:20].reshape(2, 3), ts)     # the reference in ecliptic axes, as the reported states
     assert np.abs(got[:, :6] - got[:, 6:] - ref).max() < 1e-6                           # relative state
 
 

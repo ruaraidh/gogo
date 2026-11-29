@@ -24,6 +24,31 @@ def _to_ecliptic(model):
     return ecliptic_from_equatorial(g.eps)
 
 
+def param_rotation(model):
+    """(n, n) matrix B with p_model = B p_ecl: the core's parameters are in ICRF axes, the reference solver's and the removed engine's (and the
+    independent oracles of the tests) in heliocentric ecliptic axes for a heliocentric model. Epoch states (6) and impulses (3 per impulse) are
+    rotated; biases and dynamic parameters are not. Identity for other models. A sensitivity to the model's parameters, G, is G B with respect
+    to the ecliptic ones."""
+    return param_rotation_of(model.registry, _to_ecliptic(model))
+
+
+def param_rotation_of(registry, M):
+    """`param_rotation` from a registry and the rotation M (r_ecl = M r_icrf, or None)."""
+    n = registry.n
+    if M is None:
+        return np.eye(n)
+    R = np.asarray(M).T                                                                      # r_icrf = R r_ecl
+    B = np.eye(n)
+    for prm, sl in zip(registry, registry.slices.values()):
+        if prm.kind == "state":
+            for k in range(sl.start, sl.stop, 3):
+                B[k:k + 3, k:k + 3] = R
+        elif prm.kind == "impulse":
+            for k in range(sl.start, sl.stop, 3):
+                B[k:k + 3, k:k + 3] = R
+    return B
+
+
 def _rows(M, x):
     """x (..., 3 k) with every 3-block rotated by M."""
     if M is None:
