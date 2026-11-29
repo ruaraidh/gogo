@@ -21,8 +21,9 @@ and 12, before changing `gogo/core`. The spec is not in this repository: if no c
 * **Scaling of badly conditioned slices (GM against position in km) is the registry's job**, not the back-end's.
 * **Units:** km, s, kg. Times in gogo's interface stay `Duration`s; inside gogo, seconds since the scenario start. The boundary to a back-end adds the start epoch (TDB seconds past
   J2000). gogo treats UTC as TDB today; the UTC to TDB conversion (about 69 s) arrives with didi (step G3 of the plan) and moves golden numbers that use real ephemerides.
-* **Parity before removal.** Nothing in the legacy numerical path (`gogo/core/numeric.py`, `_dop853.py`) is removed until the golden tests (`tests/golden`) agree with the back-end route to a stated tolerance and the
-  benchmark is no slower than stated in the migration plan. With the analytic back-ends (steps G0, G1) parity is to the existing family tolerances: the maths is unchanged.
+* **Golden tests: strict for refactors, re-recorded for intended physics changes** (AGENTS.md, "Golden results"). Nothing in the legacy numerical path (`gogo/core/numeric.py`, `_dop853.py`)
+  is removed until its replacement passes the independent checks (finite differences, invariance, oracle integrations with the same forces) and the benchmark is no slower than
+  stated in the migration plan. Where the maths is unchanged (the analytic back-ends, steps G0, G1, the frames work) the golden tests hold at the existing family tolerances.
   The legacy numerical path is not wrapped as a back-end: proximity operations move to didi directly.
 * Orientation-dependent observations (landmarks, lidar) use the back-end's `orientation()` capability; gogo does not carry its own orientation model.
 
