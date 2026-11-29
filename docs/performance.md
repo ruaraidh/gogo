@@ -34,3 +34,11 @@ time, in the second. `test_flyby.py` and `test_core_flyby.py` each use about 4 G
 (the second is killed without a summary line).
 
 Reproduce with `examples/benchmark_phase3.py` and `benchmark_phase4.py`.
+
+## Proximity operations on didi (step G2)
+
+The cached relative arc of proximity operations comes from didi's `BodyAdapter` (`gogo/backends/didi_proximity.py`). Its build cost grows with
+the number of grid nodes: 0.1 s for the 28 nodes of the golden `proximity_manoeuvres` case, 78 s for a grid of 95 000 nodes
+(`tests/test_smallbody.py`): didi computes every Jacobian block of each step and its dense output recomputes the nodes of a step, about three
+integrations' worth. The cache is remembered per scenario (the tracking does not change it). Reading it is as fast as before (the same Hermite
+interpolation).

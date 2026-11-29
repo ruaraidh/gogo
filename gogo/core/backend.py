@@ -62,3 +62,19 @@ def environment(planet=None, earth=None, t_epoch: float = 0.0):
         raise RuntimeError("no DBE-P environment factory is registered: import gogo (it registers gogo.backends)")
     return _env_factory(None if planet is None else tuple(float(x) for x in planet), None if earth is None else tuple(float(x) for x in earth),
                         float(t_epoch))
+
+
+# ------------------------------------------------------------------------------------------------- proximity operations (step G2)
+_proximity_factory = None
+
+
+def register_proximity(factory) -> None:
+    """Set the function that builds the cached relative arc of proximity operations from a DBE-P back-end (gogo registers didi's,
+    `gogo.backends.didi_proximity.proximity_cache`). Without one the core integrates with its own legacy model (`core/numeric.py`)."""
+    global _proximity_factory
+    _proximity_factory = factory
+
+
+def proximity_cache():
+    """The registered proximity cache builder, or None."""
+    return _proximity_factory

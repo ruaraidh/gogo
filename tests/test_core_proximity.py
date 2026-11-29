@@ -6,6 +6,10 @@ the relative motion with point-mass gravity, solar pressure and manoeuvres."""
 from dataclasses import replace
 
 import numpy as np
+from didi.constants import AU_KM, C_LIGHT_M_S, SOLAR_FLUX_W_M2
+from didi.ephemeris import body_gm as _didi_gm
+
+MU_SUN_DIDI = _didi_gm("sun")
 import jax
 import jax.numpy as jnp
 import pytest
@@ -49,7 +53,7 @@ def test_the_spacecraft_is_the_body_plus_a_cached_relative_arc():
     assert reg.names[6:8] == ("GM", "Cr") and reg.n == 8 + 6 + 6
     ch0, ch1 = traj.chains
     assert ch0.relative and not ch0.handover and ch0.base == 1 and not ch1.relative
-    assert len(ch0.cols) == 8 + 6 and len(traj.caches) == 1
+    assert len(ch0.cols) == 8 + 6 + 6 and len(traj.caches) == 1                     # + the body's state: didi's relative motion depends on it
     x, Psi = traj.x_and_psi(1.5 * DAY)
     assert x.shape == (12,) and Psi.shape == (12, reg.n)
     assert np.allclose(np.asarray(Psi[6:, :8]), 0.0)                                 # the body does not depend on the relative state, GM, Cr
@@ -102,7 +106,7 @@ def oracle(scn, ast, p, reg, t, t_arr=T_ARR):
     x_h, xa = p[sl["spacecraft.state"]], p[sl["asteroid.state"]]
     GM, Cr = p[sl["dynamics"]]
     mans = sorted(((m.time_days * DAY, p[sl[f"spacecraft.manoeuvre[{i}]"]]) for i, m in enumerate(scn.manoeuvres)), key=lambda m: m[0])
-    k = ast.area_to_mass_m2kg * prox.SRP_1AU * 1e-3 * ref.AU ** 2
+    k = ast.area_to_mass_m2kg * SOLAR_FLUX_W_M2 / C_LIGHT_M_S * 1e-3 * AU_KM ** 2     # didi's radiation pressure (step G2)
     two = lambda s, u: np.concatenate([u[3:6], -ref.MU_SUN * u[:3] / np.linalg.norm(u[:3]) ** 3])
     body = solve_ivp(two, (0.0, scn.t_end), xa, method="DOP853", rtol=1e-13, atol=1e-10, dense_output=True).sol
     x_c, t_c = x_h, 0.0
@@ -112,9 +116,11 @@ def oracle(scn, ast, p, reg, t, t_arr=T_ARR):
     sc_arr = solve_ivp(two, (t_c, t_arr), x_c, method="DOP853", rtol=1e-13, atol=1e-10).y[:, -1]
     mans = [m for m in mans if m[0] > t_arr]
 
-    def rhs(s, r):
-        rs = body(s)[:3] + r[:3]
-        return np.concatenate([r[3:], -GM * r[:3] / np.linalg.norm(r[:3]) ** 3 + Cr * k * rs / np.linalg.norm(rs) ** 3])
+    def rhs(s, r):                                                         # didi's forces (step G2): the body, the Sun's tide, the pressure
+        rb = body(s)[:3]
+        rs, sun = rb + r[:3], -rb
+        tide = MU_SUN_DIDI * ((sun - r[:3]) / np.linalg.norm(sun - r[:3]) ** 3 - sun / np.linalg.norm(sun) ** 3)
+        return np.concatenate([r[3:], -GM * r[:3] / np.linalg.norm(r[:3]) ** 3 + Cr * k * rs / np.linalg.norm(rs) ** 3 + tide])
 
     r, t0 = sc_arr - body(t_arr), t_arr
     for tm, dv in mans + [(t, None)]:
@@ -176,14 +182,15 @@ def test_the_sensitivity_through_the_handover_equals_finite_differences_of_an_in
     steps = np.full(reg.n, 1e-6)
     steps[reg.slice_of("spacecraft.state")] = [100.0, 100.0, 100.0, 1e-5, 1e-5, 1e-5]
     steps[reg.slice_of("asteroid.state")] = [100.0, 100.0, 100.0, 1e-5, 1e-5, 1e-5]
-    steps[reg.slice_of("dynamics")] = [5e-10, 1e-3]
-    # GM: 5e-10 km^3/s^2 (an eighth of it; its effect on the relative state is small just after the arrival): at 2.5 days the GM column's error
-    # falls from 7.5e-5 to 1.4e-5 to 4.4e-7 for steps of 5e-12, 5e-11, 5e-10 (rounding), the other columns stay below 1e-7
+    steps[reg.slice_of("dynamics")] = [5e-9, 1e-3]
+    # GM: 5e-9 km^3/s^2, about the GM itself. Its effect on the relative state is small just after the arrival, so its column is limited by
+    # rounding: with didi's forces (step G2) at 4 days the error falls from 6.5e-4 to 6.0e-5 to 1.5e-5 for steps of 5e-11, 5e-10, 5e-9, and no
+    # larger step is meaningful; the other columns stay below 1e-6. Hence the tolerance 3e-5 (it was 1e-5 with gogo's earlier forces)
     Psi = np.asarray(Psi_all[:6] - Psi_all[6:])
     fd = np.stack([(oracle(scn, ast, p0 + steps[j] * np.eye(reg.n)[j], reg, t) - oracle(scn, ast, p0 - steps[j] * np.eye(reg.n)[j], reg, t)) / (2 * steps[j])
                    for j in range(reg.n)], axis=1)
     active = np.abs(fd).max(axis=0) > 0
-    assert col_err(Psi[:, active], fd[:, active]) < 1e-5
+    assert col_err(Psi[:, active], fd[:, active]) < 3e-5
 
 
 def test_the_knowledge_of_a_cruise_followed_by_proximity_operations(flight):
@@ -244,13 +251,13 @@ def test_the_sensitivity_with_a_manoeuvre_before_the_arrival_equals_finite_diffe
     steps = np.full(reg.n, 1e-6)
     steps[reg.slice_of("spacecraft.state")] = [100.0, 100.0, 100.0, 1e-5, 1e-5, 1e-5]
     steps[reg.slice_of("asteroid.state")] = [100.0, 100.0, 100.0, 1e-5, 1e-5, 1e-5]
-    steps[reg.slice_of("dynamics")] = [5e-10, 1e-2]                                  # GM acts only a short time after the arrival: a larger step keeps the difference above rounding
+    steps[reg.slice_of("dynamics")] = [5e-9, 1e-3]                                   # GM acts only a short time after the arrival: as large a step as is meaningful (see above)
     Psi = np.asarray(Psi_all[:6] - Psi_all[6:])
     fd = np.stack([(oracle(scn, ast, p0 + steps[j] * np.eye(reg.n)[j], reg, t, T_ARR_LATE) - oracle(scn, ast, p0 - steps[j] * np.eye(reg.n)[j], reg, t, T_ARR_LATE)) / (2 * steps[j])
                    for j in range(reg.n)], axis=1)
     active = np.abs(fd).max(axis=0) > 0
     assert active[reg.slice_of("spacecraft.manoeuvre[0]")].all()                      # the early manoeuvre reaches the relative state
-    assert col_err(Psi[:, active], fd[:, active]) < 1e-5
+    assert col_err(Psi[:, active], fd[:, active]) < 3e-5                                 # the GM column's rounding floor (see the handover test)
 
 
 def test_the_early_manoeuvre_error_is_known_better_after_the_arrival_than_before(flight_late):
