@@ -72,7 +72,7 @@ def test_the_flyby_planets_are_the_environments():
         assert po.name == PLANETS[name]["frame"] and mu == PLANETS[name]["mu"]
         r, v = (x[0] for x in po.state(30 * DAY))
         x = np.asarray(environment().pose(dbep.Frame(po.name, "ECLIPJ2000"), dbep.Frame("SUN", "ECLIPJ2000"), t0 + 30 * DAY).offset)
-        assert np.max(np.abs(np.concatenate([r, v]) - x)) < 1e-9
+        assert np.max(np.abs(np.concatenate([r, v]) - x)) < 1e-6                  # km at 2e8 km: rounding of the jitted evaluation
         a = 1.0 / (2.0 / np.linalg.norm(r) - v @ v / ref.MU_SUN)
         assert a / ref.AU == pytest.approx(a_au, abs=0.01 if name != "earth" else 0.02)        # the Earth (not the barycentre) wobbles with the Moon
         h = np.cross(r, v)
