@@ -8,7 +8,7 @@ import jax.numpy as jnp
 from scipy.integrate import solve_ivp
 
 from gogo import scenario as sc, reference as ref, flyby as F
-from core_api import E
+from core_api import E, param_rotation
 from gogo.core import observables as O
 from gogo.core.dynamics import kepler_propagate, planet_state
 from gogo.settings import FlybySettings, PLANETS
@@ -85,7 +85,7 @@ def test_engine_matches_dop853_reference_through_the_flyby(planet, kw):
     Phi = rm.state_jacobian(ts)
     for t, r, v, P in zip(ts, rr, vr, Phi):
         x = np.asarray(E.spacecraft_state(m, t, m.p_nom))
-        J = np.asarray(jax.jacfwd(E.spacecraft_state, argnums=2)(m, t, m.p_nom))
+        J = np.asarray(jax.jacfwd(E.spacecraft_state, argnums=2)(m, t, m.p_nom)) @ param_rotation(m)      # the reference's parameters are ecliptic
         assert np.abs(x[:3] - r).max() < 1e-8 * np.linalg.norm(r) + 1e-3
         assert np.abs(x[3:] - v).max() < 1e-6
         assert np.abs(J - P).max() < 2e-6 * np.abs(P).max()
@@ -164,13 +164,14 @@ def test_bplane_map_matches_numpy_reference():
         Y = r @ v / np.sqrt(mu * a); Hh = np.arcsinh(Y / e)
         return np.array([B @ T, B @ R, d.t_in - np.sqrt(a ** 3 / mu) * (Y - Hh)])
 
-    p0 = np.asarray(m.p_nom)
+    B = param_rotation(m)                                     # the reference model's parameters are ecliptic, the core's ICRF: p_core = B p_ref
+    p0 = B.T @ np.asarray(m.p_nom)
     assert np.allclose(b_numpy(p0), np.asarray(E.bplane_of_parameters(m, m.p_nom, d.t_peri)), rtol=1e-9, atol=1e-6)
     J_fd = np.zeros((3, 6))
     for i, h in enumerate([1.0, 1.0, 1.0, 1e-6, 1e-6, 1e-6]):
         dp = np.zeros(6); dp[i] = h
         J_fd[:, i] = (b_numpy(p0 + dp) - b_numpy(p0 - dp)) / (2 * h)
-    J_ad = np.asarray(jax.jacfwd(lambda p: E.bplane_of_parameters(m, p, d.t_peri))(m.p_nom))
+    J_ad = (np.asarray(jax.jacfwd(lambda p: E.bplane_of_parameters(m, p, d.t_peri))(m.p_nom)) @ B)[:, :6]
     assert np.abs(J_ad - J_fd).max() < 2e-5 * np.abs(J_ad).max()
 
 
@@ -227,7 +228,7 @@ def test_target_angles_events_and_reference():
     rm = sc.build_model(scn)
     for e in evs:
         G = ref.observable_partials(rm, "target_angles", (), np.array([e.t]), rm.p_nom)[0] @ ref.prior_matrix(rm)
-        Gj = np.asarray(E.sensitivity(m, e.t, 0, 0, O.index("target_angles")))[:2]
+        Gj = np.asarray(E.sensitivity(m, e.t, 0, 0, O.index("target_angles")))[:2] @ param_rotation(m)     # ecliptic parameters, as the reference
         # angles in the model axes: ecliptic in the reference, ICRF in the core since step G1b; the same on-sky directions rotated in the plane
         # of the sky, with one sigma for both, so the information is the same (compare G^T G, not the components)
         assert np.allclose(G.T @ G, Gj.T @ Gj, rtol=1e-5, atol=1e-9 * np.abs(G.T @ G).max())

@@ -175,12 +175,15 @@ def test_flyby_with_a_manoeuvre_and_random_accelerations_equals_an_independent_i
     tr = compile_trajectory(scn).trajectory
     assert tr.n == 6 + 3 + 3 * 4
     M6 = _reported(scn)
+    from core_api import param_rotation_of
+    from gogo.frames import reported_rotation
+    B = param_rotation_of(compile_trajectory(scn).registry, reported_rotation(scn))     # the oracle's parameters are ecliptic: p_model = B p_ecl
     for t in (5.0 * DAY, 7.2 * DAY, 8.3 * DAY, 8.9 * DAY, 10.5 * DAY):
         x_o, Psi_o = oracle(scn, t)
         x, Psi = tr.x_and_psi(t)
-        x, Psi = M6 @ np.asarray(x), M6 @ np.asarray(Psi)                                # the oracle integrates in ecliptic axes
+        x, Psi = M6 @ np.asarray(x), M6 @ np.asarray(Psi) @ B                            # the oracle integrates in ecliptic axes
         S = np.asarray(tr.scale)
-        S = np.diag(S) if S.ndim == 1 else S
+        S = B.T @ (np.diag(S) if S.ndim == 1 else S) @ B                                 # the prior factor of the ecliptic parameters
         want, got = Psi_o @ S, np.asarray(Psi) @ S
         scale = np.abs(want).max()
         assert np.max(np.abs(got - want)) < 1e-6 * scale, (t / DAY, np.max(np.abs(got - want)) / scale)

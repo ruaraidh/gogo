@@ -6,7 +6,7 @@ import pytest
 from dataclasses import replace
 
 from gogo import proximity as X, reference as ref, frames
-from core_api import E
+from core_api import E, param_rotation
 from gogo.settings import SmallBodySettings, SpacecraftSettings, SrpSettings, Scenario, ExecutionError
 from states import a_station, a_tracking_preset
 
@@ -60,7 +60,8 @@ def test_the_scenario_resolves_names_and_builds_the_proximity_model():
     s = scenario(sb, sp)
     assert s.body_names == ("spacecraft", "asteroid") and s.n_bodies == 2
     m = E.model_from_scenario(s)
-    assert m.trajectory.caches and np.allclose(np.asarray(m.p_nom)[8:14], X.small_body_state(sb), rtol=1e-12)
+    p_ecl = param_rotation(m).T @ np.asarray(m.p_nom)                                   # the model's parameters are ICRF, the description ecliptic
+    assert m.trajectory.caches and np.allclose(p_ecl[8:14], X.small_body_state(sb), rtol=1e-12)
     assert np.isclose(float(m.p_nom[6]), sb.gm_km3s2) and np.isclose(float(m.p_nom[7]), SRP.cr)
 
 

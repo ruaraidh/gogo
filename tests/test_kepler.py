@@ -7,7 +7,7 @@ import jax.numpy as jnp
 
 from gogo import scenario as sc, reference as ref
 from core_api import eng
-from core_api import E
+from core_api import E, param_rotation
 from gogo.core import dynamics as D
 from states import sky, Scenario
 
@@ -53,7 +53,7 @@ def test_earth_ephemeris_matches_reference(fm, rm):
 def test_autodiff_stm_matches_variational_stm(fm, rm):
     model, refm = fm[0], rm[0]
     for tt in (HOUR, DAY, 5 * DAY):
-        J = np.asarray(jax.jacfwd(E.spacecraft_state, argnums=2)(model, tt, model.p_nom))
+        J = np.asarray(jax.jacfwd(E.spacecraft_state, argnums=2)(model, tt, model.p_nom)) @ param_rotation(model)   # the core's parameters are ICRF
         Jr = refm.state_jacobian(np.array([tt]))[0]
         assert np.abs(J - Jr).max() / np.abs(Jr).max() < 1e-9
 
@@ -62,7 +62,7 @@ def test_sensitivities_match_reference_partials(scn, fm, rm):
     model, refm = fm[0], rm[0]
     for t in (0.0, 3 * HOUR, 40 * HOUR):
         for name, idx in (("range", 0), ("doppler", 1)):
-            g = np.asarray(E.sensitivity(model, t, 0, 0, idx)[0])
+            g = np.asarray(E.sensitivity(model, t, 0, 0, idx)[0]) @ param_rotation(model)       # ecliptic parameters, as the reference
             g_ref = ref.OBSERVABLES[name][1](refm, 0, np.array([t]), refm.p_nom)[0] * refm.prior_sigma
             assert np.allclose(g, g_ref, rtol=1e-6, atol=1e-8 * np.abs(g_ref).max())
 
