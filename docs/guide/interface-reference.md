@@ -16,7 +16,7 @@ A study: `trajectories` ({name: Trajectory}, one per spacecraft), `stations`, `s
 | `start` | |
 | `duration` | `None` |
 | `end` | `None` |
-| `earth` | `EarthSettings(a_au=1.0, e=0.0167, varpi_deg=102.9, lam0_deg=None, obliquity_deg=23.4392911)` |
+| `earth` | `EarthSettings(a_au=1.0, e=0.0167, varpi_deg=102.9, lam0_deg=None, obliquity_deg=23.439291111111114)` |
 
 ### `Station`
 
@@ -239,7 +239,7 @@ Earth's heliocentric Kepler orbit (used when dynamics = 'kepler').
 | `e` | `0.0167` |
 | `varpi_deg` | `102.9` |
 | `lam0_deg` | `None` |
-| `obliquity_deg` | `23.4392911` |
+| `obliquity_deg` | `23.439291111111114` |
 
 ### `SmallBody`
 

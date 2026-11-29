@@ -85,6 +85,14 @@ def flight():
     return scn, ast, xa, x_h, model, src
 
 
+def _icrf(x):
+    """An ecliptic state of the proximity description in the model's ICRF axes."""
+    from gogo import frames
+    R = frames.rotation("ecliptic", "equatorial")
+    x = np.asarray(x, float)
+    return np.concatenate([R @ x[:3], R @ x[3:]])
+
+
 def oracle(scn, ast, p, reg, t, t_arr=T_ARR):
     """Spacecraft state relative to the small body at t for the parameters p (registry order), by DOP853: two-body arcs to the arrival, then the
     relative motion of the spacecraft about the body with its gravity, solar pressure and the manoeuvres. The body is integrated once,
@@ -127,7 +135,7 @@ def test_the_handover_registry_and_chain(flight):
     assert [p.kind for p in reg] == ["state", "dynamic", "state", "impulse", "impulse"]
     ch = traj.chains[0]
     assert ch.handover and ch.arrive == 0 and float(traj.t_imp[0]) == T_ARR and len(ch.cols) == 2 + 6
-    assert np.allclose(np.asarray(traj.p_nom[:6]), x_h)
+    assert np.allclose(np.asarray(traj.p_nom[:6]), _icrf(x_h))                     # given in ecliptic axes, the model's parameter is ICRF
 
 
 def test_before_the_arrival_the_spacecraft_is_on_its_own_heliocentric_arc(flight):
@@ -135,7 +143,7 @@ def test_before_the_arrival_the_spacecraft_is_on_its_own_heliocentric_arc(flight
     traj = model.trajectory
     t = 1.0 * DAY
     x, Psi = traj.x_and_psi(t)
-    kep = traj.chains[0].segment.propagate(jnp.asarray(x_h), t)
+    kep = traj.chains[0].segment.propagate(jnp.asarray(_icrf(x_h)), t)
     assert np.allclose(np.asarray(x[:6]), np.asarray(kep), rtol=1e-12)
     assert np.allclose(np.asarray(Psi[:6, 6:]), 0.0)                                   # it knows nothing of GM, Cr or the body yet
 
@@ -168,7 +176,9 @@ def test_the_sensitivity_through_the_handover_equals_finite_differences_of_an_in
     steps = np.full(reg.n, 1e-6)
     steps[reg.slice_of("spacecraft.state")] = [100.0, 100.0, 100.0, 1e-5, 1e-5, 1e-5]
     steps[reg.slice_of("asteroid.state")] = [100.0, 100.0, 100.0, 1e-5, 1e-5, 1e-5]
-    steps[reg.slice_of("dynamics")] = [5e-11, 1e-3]
+    steps[reg.slice_of("dynamics")] = [5e-10, 1e-3]
+    # GM: 5e-10 km^3/s^2 (an eighth of it; its effect on the relative state is small just after the arrival): at 2.5 days the GM column's error
+    # falls from 7.5e-5 to 1.4e-5 to 4.4e-7 for steps of 5e-12, 5e-11, 5e-10 (rounding), the other columns stay below 1e-7
     Psi = np.asarray(Psi_all[:6] - Psi_all[6:])
     fd = np.stack([(oracle(scn, ast, p0 + steps[j] * np.eye(reg.n)[j], reg, t) - oracle(scn, ast, p0 - steps[j] * np.eye(reg.n)[j], reg, t)) / (2 * steps[j])
                    for j in range(reg.n)], axis=1)

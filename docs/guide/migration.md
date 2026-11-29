@@ -40,7 +40,7 @@ this table lists the changes.
 
 Epochs: `start_epoch` replaces the Greenwich angle at the start; the Earth's position and the planets' mean longitudes follow from the date, so the
 geometry of a scenario changes with its start epoch (pass times of old scripts move; pin `start_epoch` or use `epoch_for_first_transit` to place
-the first pass). The default obliquity is the J2000 value 23.4392911 deg everywhere.
+the first pass). The obliquity is the J2000 value 84381.448 arcsec (23.43929111 deg) everywhere, and fixed.
 
 The repository also has `AGENTS.md`, a one-page guide for coding agents with the same rules.
 

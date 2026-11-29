@@ -18,7 +18,8 @@ import numpy as np
 
 ORIGINS = ("earth", "sun")
 AXES = ("equatorial", "ecliptic")
-OBLIQUITY_J2000_DEG = 23.4392911        # mean obliquity of the ecliptic at J2000 [deg]
+OBLIQUITY_J2000_DEG = 84381.448 / 3600.0      # mean obliquity of the ecliptic at J2000 [deg] (IAU, 84381.448"): the value that defines
+                                              # ECLIPJ2000 in DBE-P (dbep.OBLIQUITY_J2000), so gogo and its back-ends use one rotation
 
 _ORIGIN_ADJ = {"earth": "geocentric", "sun": "heliocentric"}
 
@@ -164,3 +165,20 @@ def convert_state(x, src: Frame, dst: Frame, earth_state_ecliptic=None,
         sign = 1.0 if (src.origin, dst.origin) == ("earth", "sun") else -1.0      # earth -> sun adds the Earth's state, sun -> earth subtracts
         xe = xe + sign * np.asarray(earth_state_ecliptic, float)
     return np.concatenate([convert_vector(xe[:3], "ecliptic", dst.axes, obliquity_rad), convert_vector(xe[3:], "ecliptic", dst.axes, obliquity_rad)])
+
+
+# ------------------------------------------------------------------------------------------------- the model's axes and the reported axes
+# The engine (gogo/core) works in ICRF axes for every scenario (design/dbep-migration.md, the core in ICRF): gogo's equatorial axes are taken as
+# ICRF, and what is given in ecliptic axes is rotated when the scenario is compiled. Results go back to the axes they have always been reported
+# in: heliocentric ecliptic for heliocentric scenarios (Kepler, flyby, proximity), equatorial (ICRF) otherwise.
+def reported_axes(scn) -> str:
+    """'ecliptic' for a heliocentric scenario (dynamics 'kepler' or 'proximity', or a flyby), 'equatorial' otherwise."""
+    heliocentric = getattr(scn, "flyby", None) is not None or scn.spacecraft[0].dynamics in ("kepler", "proximity")
+    return "ecliptic" if heliocentric else "equatorial"
+
+
+def reported_rotation(scn):
+    """(3, 3) rotation r_reported = M r_icrf, or None when results are reported in ICRF (equatorial) axes."""
+    if reported_axes(scn) == "equatorial":
+        return None
+    return obliquity_matrix(np.radians(scn.earth.obliquity_deg))

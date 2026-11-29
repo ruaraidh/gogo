@@ -20,7 +20,8 @@ import numpy as np
 
 from .. import reference as ref
 from ..settings import Scenario
-from .compile import compile_trajectory, icrf_from_ecliptic, model_axes
+from ..frames import reported_rotation
+from .compile import compile_trajectory
 from .trajectory import Chain, KeplerJ2
 
 
@@ -40,8 +41,8 @@ class Nominal:
         self.heliocentric = scn.flyby is not None or dyn in ("kepler", "proximity")
         self.stations = [ref.Station(lat=np.radians(s.lat_deg), lon0=np.radians(scn.gmst_deg + s.lon_deg), radius=s.radius_km) for s in scn.stations]
         self.obliquity = np.radians(scn.earth.obliquity_deg)
-        # the schedule code reads heliocentric states in ecliptic axes; a model in ICRF axes (step G1b) is rotated back once, in `_state`
-        self._to_ecl = icrf_from_ecliptic(scn).T if (self.heliocentric and model_axes(scn) == "icrf") else None
+        # the schedule code reads heliocentric states in ecliptic axes; the model is ICRF, so they are rotated once, in `_state`
+        self._to_ecl = reported_rotation(scn)
         self.earth = _earth_orbit(scn) if self.heliocentric else None
         self.p_nom = self._state(np.zeros(1))[0]
         ch = self.traj.chains[body]

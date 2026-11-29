@@ -168,7 +168,12 @@ class EarthSettings:
     e: float = 0.0167
     varpi_deg: float = 102.9                # longitude of perihelion (ecliptic)
     lam0_deg: float | None = None           # mean longitude at the start epoch; None: from the start epoch (Standish mean elements)
-    obliquity_deg: float = _frames.OBLIQUITY_J2000_DEG      # J2000 mean obliquity (the frames module uses the same value)
+    obliquity_deg: float = _frames.OBLIQUITY_J2000_DEG      # J2000 mean obliquity, fixed: it defines the ecliptic axes (DBE-P ECLIPJ2000)
+
+    def __post_init__(self):
+        if abs(float(self.obliquity_deg) - _frames.OBLIQUITY_J2000_DEG) > 1e-12:
+            raise ValueError(f"obliquity_deg is fixed at the J2000 mean obliquity, {_frames.OBLIQUITY_J2000_DEG!r} deg (84381.448 arcsec): it defines "
+                             f"gogo's ecliptic axes, which the back-ends share (DBE-P ECLIPJ2000); {self.obliquity_deg!r} is not allowed")
 
 
 @dataclass(frozen=True)

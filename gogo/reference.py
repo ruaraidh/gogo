@@ -297,7 +297,7 @@ class KeplerModel:
     prior_sigma: np.ndarray           # (6,)
     stations: list = field(default_factory=list)
     earth: EarthOrbit = field(default_factory=EarthOrbit)
-    obliquity: float = np.radians(23.4392911)
+    obliquity: float = np.radians(84381.448 / 3600.0)      # the J2000 mean obliquity (gogo.frames.OBLIQUITY_J2000_DEG)
     mu: float = MU_SUN
     t_max: float = 15 * 86400.0
     _dense: object = field(default=None, repr=False)

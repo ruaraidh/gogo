@@ -7,7 +7,7 @@ import jax.numpy as jnp
 
 from gogo import scenario as sc, reference as ref
 from core_api import eng
-from core_api import E
+from core_api import E, param_rotation
 from gogo.core import observables as O
 from states import Scenario, an_event, sky, a_station, a_tracking
 
@@ -53,7 +53,7 @@ def test_autodiff_partials_match_reference(dynamics, name, sts):
     for t in (0.0, 5 * HOUR, 60 * HOUR):
         g = np.asarray(E.sensitivity(model, t, sts[0], sts[-1], O.index(name)))
         g_ref = ref.observable_partials(refm, name, sts, np.array([t]), refm.p_nom)[0] * refm.prior_sigma
-        g = g[: g_ref.shape[0]]
+        g = (g @ param_rotation(model))[: g_ref.shape[0]]                    # the core's parameters are ICRF, the reference's ecliptic
         if name == "angles" and dynamics == "kepler":
             # Angles are taken in the model axes: ecliptic longitude/latitude in the reference, right ascension/declination since the heliocentric
             # model computes in ICRF (step G1b). The two pairs are the same on-sky directions rotated in the plane of the sky, and both components

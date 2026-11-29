@@ -149,6 +149,13 @@ def relative_state(ast: AsteroidSettings):
     return np.asarray(ast.rel_state_km_kms, float)
 
 
+def icrf_view(ast: AsteroidSettings, R) -> AsteroidSettings:
+    """The same description with the body state and the relative state rotated by R (r_icrf = R r_ecl): the model works in ICRF axes
+    (design/dbep-migration.md, the core in ICRF), the proximity description in ecliptic axes. Priors are rotated where the model is built."""
+    rot = lambda x: tuple(float(c) for c in np.concatenate([R @ np.asarray(x[:3], float), R @ np.asarray(x[3:], float)]))
+    return replace(ast, state_km_kms=rot(ast.state_km_kms), rel_state_km_kms=rot(ast.rel_state_km_kms))
+
+
 def geometry_scenario(scn: Scenario) -> Scenario:
     """Ordinary two-body (Kepler) scenario of a proximity scenario, for the geometry of visibility and windows: the spacecraft
     (with its manoeuvres) and the small body, both at the heliocentric state of the body. Tracking, links and events are those of
@@ -220,7 +227,10 @@ def parameter_knowledge(scn: Scenario, t: float | None = None):
     rel, body = reg.slice_of(f"{sp}.state"), reg.slice_of(f"{sb}.state")
     gm = reg.slice_of("dynamics").start
     g = float(np.sqrt(P[gm, gm]))
-    return dict(GM=g, GM_rel=g / float(model.trajectory.p_nom[gm]), Cr=float(np.sqrt(P[gm + 1, gm + 1])), rel=P[rel, rel], body=P[body, body])
+    from . import frames
+    B = np.kron(np.eye(2), frames.obliquity_matrix(np.radians(scn.earth.obliquity_deg)))     # the model is ICRF; reported in ecliptic axes
+    return dict(GM=g, GM_rel=g / float(model.trajectory.p_nom[gm]), Cr=float(np.sqrt(P[gm + 1, gm + 1])), rel=B @ P[rel, rel] @ B.T,
+                body=B @ P[body, body] @ B.T)
 
 
 def sun_direction(small_body):

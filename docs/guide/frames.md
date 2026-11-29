@@ -40,7 +40,7 @@ A frame is an **origin** and a set of **axes**, two separate words: `origin` is 
 * **Axes:** x: towards the J2000 mean vernal equinox (the same direction as the equatorial x); z: normal to the J2000 mean ecliptic, towards ecliptic north; y = z × x (completes the right-handed set)
 * **Used for:** The ecliptic axes with the origin at the Earth: the Earth's motion about the Sun is described in the heliocentric version.
 
-The equatorial and the ecliptic axes share the x axis; the ecliptic axes are the equatorial ones rotated about x by the obliquity $\varepsilon$ (`Earth(obliquity_deg=...)`, 23.4392911 degrees):
+The equatorial and the ecliptic axes share the x axis; the ecliptic axes are the equatorial ones rotated about x by the obliquity $\varepsilon$, fixed at the J2000 mean obliquity 84381.448 arcsec (23.43929111 degrees; DBE-P's `ECLIPJ2000`):
 
 $$\begin{pmatrix}x\\y\\z\end{pmatrix}_{\text{ecl}} = \begin{pmatrix}1&0&0\\0&\cos\varepsilon&\sin\varepsilon\\0&-\sin\varepsilon&\cos\varepsilon\end{pmatrix}\begin{pmatrix}x\\y\\z\end{pmatrix}_{\text{eq}}$$
 
@@ -88,11 +88,17 @@ spacecraft (`gogo.model.epoch_for_first_transit` places the first transit). The 
 
 ## Frames by dynamics
 
-| Dynamics | State in the settings (`cartesian` / `kepler` / `keprad`, with `origin` and `axes`) | Model state (priors, covariance, manoeuvres) | Stations |
+| Dynamics | State in the settings (`cartesian` / `kepler` / `keprad`, with `origin` and `axes`) | Axes of priors and reported knowledge | Stations |
 |---|---|---|---|
-| `cruise` | `origin="earth"`, either axes (converted) | the same (Earth fixed, no gravity) | rotate with the Earth |
+| `cruise` | `origin="earth"`, either axes (converted) | geocentric equatorial (Earth fixed, no gravity) | rotate with the Earth |
 | `geo` | `origin="earth"`, either axes; elements about the Earth | geocentric, equatorial inertial | rotate with the Earth |
 | `kepler` | `origin` Earth or Sun, either axes | **heliocentric ecliptic J2000** (a geocentric state is added to the Earth's heliocentric state and rotated by the obliquity) | on the Earth, which moves on `Earth` |
+
+The engine itself computes in one set of axes for every dynamics: the equatorial axes, which are ICRF to gogo's accuracy (the frame bias, about
+0.1 µrad, is ignored), as the dynamics back-ends do (DBE-P). What is given in ecliptic axes (a state, a manoeuvre, a small body, a design) is
+rotated once when the scenario is compiled, and the knowledge is rotated back once when it is reported, into the axes of the table: heliocentric
+scenarios (`kepler`, a flyby, proximity operations) report in heliocentric ecliptic axes, the others in equatorial axes. The same scenario
+written in either axes gives the same knowledge (`tests/test_frames_invariance.py`).
 
 Whatever the origin and axes you give, `gogo.model.initial_state(scn.lowered(), origin=..., axes=...)` returns the state in the frame you ask for.
 `Prior(position_km, velocity_kms)` is isotropic, so their axes do not matter; `Prior(covariance=...)` is in the axes of the model state
@@ -101,8 +107,8 @@ of the table.
 ## Manoeuvres
 
 `Impulse.dv_kms` is in the axes of `Impulse.axes`: `"equatorial"` (the Earth equatorial axes) or
-`"ecliptic"` (the heliocentric ecliptic axes; what the proximity and flyby designs return). The engine rotates it to the model axes of
-the table, so the same burn gives the same result in either frame.
+`"ecliptic"` (the heliocentric ecliptic axes; what the proximity and flyby designs return). The engine rotates it into its own axes when the
+scenario is compiled, so the same burn gives the same result in either frame.
 
 ## Reported knowledge
 

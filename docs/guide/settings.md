@@ -74,7 +74,7 @@ The Earth's heliocentric orbit and orientation, used for `dynamics = 'kepler'` a
 | <a id="earthsettings-e"></a>`e` | float | `0.0167` | Eccentricity of the Earth's orbit. |
 | <a id="earthsettings-varpi-deg"></a>`varpi_deg` | float | `102.9` | Longitude of perihelion [deg], ecliptic. |
 | <a id="earthsettings-lam0-deg"></a>`lam0_deg` | float or None | `None` | Mean longitude at the start epoch [deg], ecliptic; None: computed from the start epoch (Standish mean elements). |
-| <a id="earthsettings-obliquity-deg"></a>`obliquity_deg` | float | `23.4393` | Obliquity of the ecliptic [deg]: the rotation between the equatorial and the ecliptic axes. |
+| <a id="earthsettings-obliquity-deg"></a>`obliquity_deg` | float | `23.4393` | Obliquity of the ecliptic [deg]: the rotation between the equatorial and the ecliptic axes. Fixed at the J2000 mean obliquity, 84381.448 arcsec (any other value is refused): it defines the ecliptic axes that gogo and its back-ends share. |
 
 ## StationSettings
 

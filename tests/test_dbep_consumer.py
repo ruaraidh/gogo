@@ -119,4 +119,4 @@ def test_a_flyby_arc_reaches_the_chain_heliocentric_through_dbep_converted():
     b = backend.for_segment(plan[0])
     assert isinstance(b, dbep.Converted)
     assert [s.centre for s in b.describe().state] == ["SUN", "SUN"] and "gogo-kepler-planets" in b.describe().ephemeris
-    assert model.geometry.axes == "icrf"
+    assert not hasattr(model.geometry, "axes")                                        # one set of axes in the core: ICRF

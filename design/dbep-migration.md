@@ -108,6 +108,17 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   1.9e-10 rad (about 29 m at 1 AU) from `dbep.OBLIQUITY_J2000`; fixed in part 2 (the core in ICRF, one obliquity). Next: part 2, then part 3
   (geometry through `dbep.transform` with the environment).
 
+- **DBE-P 0.9, step 3b (2026-11-28): the core in ICRF.** Part 2 of 3. Every state, parameter and prior of the model is in ICRF axes for every
+  family: compile rotates what is given in ecliptic axes once (epoch states, element and covariance priors, manoeuvres, the flyby design, the small
+  body and the relative state of proximity operations, a handover's heliocentric state), and `gogo.frames.reported_rotation` rotates results back
+  once, into the axes they were always reported in (heliocentric ecliptic for Kepler, flyby and proximity, equatorial otherwise). Gone:
+  `Chain.axes`, `model_axes`, `reported_rotation` in the core, the geometry's `axes`, and the proximity "stage 2" (proximity moved with the rest:
+  its force does not depend on the axes). The ecliptic planet and Earth models stay data, rotated where they are evaluated (part 3 moves them to the
+  environment). With the old obliquity every golden case passed unchanged (the refactor moved nothing). Then one obliquity: gogo's was the IAU
+  value rounded (1.9e-10 rad); it is now dbep's (84381.448", ECLIPJ2000), fixed, and `EarthSettings` refuses another; kepler and
+  kepler_manoeuvre were re-recorded for it (1.0e-9 and 2.8e-9 against 1e-9). New `tests/test_frames_invariance.py`: the same scenario in either
+  axes gives the same covariance to 1e-9 (heliocentric, Earth orbiter, proximity), and fails when an ecliptic manoeuvre is not rotated.
+
 ## Acceptance for every step
 
 - the golden tests agree to the tolerance written in the step note (G0 and G1: the existing family tolerances);

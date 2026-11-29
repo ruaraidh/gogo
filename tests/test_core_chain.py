@@ -134,7 +134,10 @@ def chain_oracle(scn, t_query, n_man_params):
     pstate = lambda pl, t: np.concatenate([x[0] for x in planets[pl][0].state(np.array([t]))])
     events = [(t, "in" if into else "out", 0, None, pl) for t, into, pl in zip(ch.times, ch.into, ch.planets)]
     events = sorted(events + [(t, "imp", c, dv, None) for t, c, dv in imp], key=lambda e: e[0])
+    from gogo.frames import reported_rotation
+    M = reported_rotation(scn)                                                          # the model's epoch state is ICRF; this oracle is ecliptic
     x0 = np.asarray(compile_trajectory(scn).trajectory.p_nom, float)[:6]
+    x0 = x0 if M is None else np.concatenate([M @ x0[:3], M @ x0[3:]])
     x, Psi, t, mu, cur = x0, np.zeros((6, n)), 0.0, ref.MU_SUN, None
     Psi[:, :6] = np.eye(6)
     for te, kind, c, dv, pl in events:
@@ -162,15 +165,18 @@ def check_against_oracle(iscn, times, tol=1e-6):
     npar_man = 3                                                                        # the execution error per axis
     S = np.asarray(tr.scale)
     S = np.diag(S) if S.ndim == 1 else S
-    from gogo.core.compile import reported_rotation
+    from gogo.frames import reported_rotation
+    from core_api import param_rotation_of
     M = reported_rotation(low)
     M6 = np.eye(6) if M is None else np.kron(np.eye(2), M)                               # the oracle integrates in ecliptic axes (the model: ICRF)
+    B = param_rotation_of(compile_trajectory(low).registry, M)                           # its parameters are ecliptic too: p_model = B p_ecl
+    S_e = B.T @ S @ B                                                                    # the prior factor of the ecliptic parameters
     for t in times:
         x_o, Psi_o = chain_oracle(low, t, npar_man)
         assert Psi_o.shape[1] == tr.n, (Psi_o.shape, tr.n)
         x, Psi = tr.x_and_psi(t)
-        x, Psi = M6 @ np.asarray(x), M6 @ np.asarray(Psi)
-        want, got = Psi_o @ S, np.asarray(Psi) @ S
+        x, Psi = M6 @ np.asarray(x), M6 @ np.asarray(Psi) @ B
+        want, got = Psi_o @ S_e, np.asarray(Psi) @ S_e
         assert np.max(np.abs(got - want)) < tol * np.abs(want).max(), (t / DAY, np.max(np.abs(got - want)) / np.abs(want).max())
         assert np.max(np.abs(np.asarray(x) - x_o)) < 1e-4, (t / DAY, np.max(np.abs(np.asarray(x) - x_o)))
 
