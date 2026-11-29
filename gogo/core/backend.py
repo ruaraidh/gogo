@@ -45,6 +45,13 @@ def arc_transition(segment, x, t_start, dt):
     return res.z, res.J["z"]
 
 
+def arc_transition_epochs(segment, x, t_start, dt):
+    """(state, J["z"], J["t"], J["dt"]) of the segment's back-end: also the derivatives with respect to the step's start epoch and length, which
+    the chain composes for an impulse whose time is a parameter (DBE-P section 12, rule 7)."""
+    res = for_segment(segment).step(x, {}, t_start, dt, {})
+    return res.z, res.J["z"], res.J["t"], res.J["dt"]
+
+
 # ------------------------------------------------------------------------------------------------- the environment (DBE-P 0.9, section 8.7)
 _env_factory = None
 

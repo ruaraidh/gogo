@@ -185,7 +185,8 @@ class Arc:
 @dataclass(frozen=True)
 class Impulse:
     """An impulsive velocity change `dv_kms` [km/s] in `axes` ('equatorial' | 'ecliptic'), at the time `at`, whose execution error is
-    ESTIMATED: the data after it must recover `error_kms` per axis [km/s] and `gain_error` (a fraction of |dv|) along the burn."""
+    ESTIMATED: the data after it must recover `error_kms` per axis [km/s] and `gain_error` (a fraction of |dv|) along the burn, and with
+    `time_error` (a `Duration`, 1-sigma) the error of the time at which it happens (the burn early or late)."""
     name: str
     _: KW_ONLY
     at: object
@@ -193,9 +194,12 @@ class Impulse:
     error_kms: float
     axes: str
     gain_error: float = 0.0
+    time_error: Duration | None = None
 
     def __post_init__(self):
         check_time(self.at, f"impulse {self.name!r}: `at`")
+        if self.time_error is not None:
+            as_duration(self.time_error, f"impulse {self.name!r}: `time_error`")
         if len(self.dv_kms) != 3:
             raise ValueError(f"impulse {self.name!r}: `dv_kms` is (x, y, z) [km/s]")
         if self.axes not in ("equatorial", "ecliptic"):
@@ -511,7 +515,8 @@ def _lower_trajectory(name: str, traj: Trajectory, start: str, t_end: float):
     for i, t in zip(imps, times):
         if not 0.0 < t < t_end:
             raise ValueError(f"impulse {i.name!r} of {name!r} is outside the scenario (0 to {t_end / DAY:g} days after the start)")
-    man = tuple(S.ManoeuvreSettings(time_days=t / DAY, dv_kms=tuple(i.dv_kms), error=S.ExecutionError(i.error_kms, i.gain_error), frame=i.axes)
+    man = tuple(S.ManoeuvreSettings(time_days=t / DAY, dv_kms=tuple(i.dv_kms), frame=i.axes,
+                                    error=S.ExecutionError(i.error_kms, i.gain_error, 0.0 if i.time_error is None else i.time_error.s))
                 for i, t in zip(imps, times))
     noise = tuple(S.AccelerationNoiseSettings(
         sigma_kms2=n.sigma_kms2, interval_hours=n.interval.hours,
@@ -867,7 +872,8 @@ def _prior_from(sp: S.SpacecraftSettings) -> Prior:
 
 def _trajectory_from(sp: S.SpacecraftSettings, scn: S.Scenario) -> Trajectory:
     imps = tuple(Impulse(f"manoeuvre{k + 1}", at=days(m.time_days), dv_kms=tuple(m.dv_kms), error_kms=m.error.sigma_kms, axes=m.frame,
-                         gain_error=m.error.sigma_gain) for k, m in enumerate(sorted(sp.manoeuvres, key=lambda m: m.time_days)))
+                         gain_error=m.error.sigma_gain, time_error=seconds(m.error.sigma_time_s) if m.error.sigma_time_s else None)
+                 for k, m in enumerate(sorted(sp.manoeuvres, key=lambda m: m.time_days)))
     noise = tuple(AccelNoise(sigma_kms2=a.sigma_kms2, interval=hours(a.interval_hours), start=days(a.start_days),
                              end=None if a.end_days is None else days(a.end_days),
                              correlation=None if a.correlation_hours is None else hours(a.correlation_hours), axes=a.axes) for a in sp.accel_noise)

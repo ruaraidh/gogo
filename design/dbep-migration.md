@@ -214,3 +214,14 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   orbit (1e-9), and the transposed rotation fails it; isotropic RTN noise equals inertial noise (1e-9); along-track noise grows the along-track
   error more than radial noise of the same size. The reference solver refuses `axes="rtn"`, as it refuses correlated noise. Inertial noise,
   and so every golden case, unchanged. Proximity operations still refuse random accelerations (the cached arc has no slots for them yet).
+
+- **G4, manoeuvre time errors (2026-11-29).** `Impulse(time_error=seconds(...))` (`ExecutionError.sigma_time_s`): the time of a burn is a parameter,
+  the delay (nominal 0, prior sigma_t, kind "epoch", after the burn's velocity change in the registry), composed by DBE-P section 12, rule 7: the
+  column of the delay gets J["dt"] of the arc that ends at the burn, and the arc that starts there adds J["t"] - J["dt"] at its end and at every
+  epoch inside it (`core/backend.arc_transition_epochs`, `Trajectory._own_arcs`, `_chain_at`; `Chain.epochs`). Chains without a time error keep
+  their code path exactly (golden results unchanged). Independent checks (`tests/test_manoeuvre_time.py`): the column against central differences
+  of a scipy DOP853 integration with the burn moved (1e-5, three epochs after the burn, zero before it); every column against `jax.jacfwd` of the
+  plain composition (`Trajectory.state`, which moves the impulse with its parameter), for a Kepler arc and for a burn inside a flyby's
+  planetocentric arc (a back-end converted to the Sun, so J["t"] is not zero); a time error costs knowledge after the burn only, and a negligible
+  one equals none. Refused, with a message: the reference solver, and proximity operations (the impulses are inside didi's cached arc: next,
+  with random accelerations there). Patch epochs (flyby entry and exit) stay fixed.

@@ -140,10 +140,10 @@ def _impulses(scn: Scenario, reg: Registry, chains):
 
     Per body the impulses are in time order, as the chain requires."""
     from_eq, from_ecl = _frame_rotation(scn)
-    found = {i: [] for i in range(len(chains))}                                # found[body]: (time, first parameter)
+    found = {i: [] for i in range(len(chains))}                                # found[body]: (time, first parameter, time-error parameter)
 
-    def put(body, time, j0):
-        found[body].append((time, j0))
+    def put(body, time, j0, jt=None):
+        found[body].append((time, j0, jt))
 
     for m, mn in enumerate(scn.manoeuvres):
         R = from_eq if mn.frame == "equatorial" else from_ecl
@@ -155,7 +155,11 @@ def _impulses(scn: Scenario, reg: Registry, chains):
         name = scn.spacecraft[mn.body_index].name
         sl = reg.add(Param(f"{name}.manoeuvre[{m}]", R @ dv, np.linalg.cholesky(R @ C @ R.T + 1e-300 * np.eye(3)), "impulse",
                            labels=[f"{name}.manoeuvre[{m}].d{c}" for c in "vx vy vz".split()], body=name))
-        put(mn.body_index, mn.time_days * 86400.0, sl.start)
+        jt = None
+        if mn.error.sigma_time_s:                                               # the execution time: one parameter, nominal 0 (rule 7)
+            jt = reg.add(Param(f"{name}.manoeuvre[{m}].time", np.zeros(1), np.array([mn.error.sigma_time_s]), "epoch",
+                               labels=[f"{name}.manoeuvre[{m}].dt"], body=name)).start
+        put(mn.body_index, mn.time_days * 86400.0, sl.start, jt)
     for a, an in enumerate(scn.accel_noise):
         dt = an.interval_hours * 3600.0
         t0, t1 = an.start_days * 86400.0, (scn.t_end if an.end_days is None else an.end_days * 86400.0)
@@ -178,8 +182,9 @@ def _impulses(scn: Scenario, reg: Registry, chains):
     out, times_sorted = [], []
     for i, ch in enumerate(chains):
         ordered = sorted(found[i], key=lambda f: f[0])                          # stable: a manoeuvre before an acceleration at the same time
-        out.append(Chain(ch.segment, ch.i0, tuple((j0, len(times_sorted) + r) for r, (_, j0) in enumerate(ordered))))
-        times_sorted += [t for t, _ in ordered]                              # the times in the order of the chains: k indexes them
+        out.append(Chain(ch.segment, ch.i0, tuple((j0, len(times_sorted) + r) for r, (_, j0, _) in enumerate(ordered)),
+                         epochs=tuple((len(times_sorted) + r, jt) for r, (_, _, jt) in enumerate(ordered) if jt is not None)))
+        times_sorted += [t for t, _, _ in ordered]                              # the times in the order of the chains: k indexes them
     return out, np.asarray(times_sorted, float)
 
 
@@ -193,6 +198,8 @@ def _proximity(scn: Scenario, reg: Registry):
     from .. import proximity as prox
     if scn.accel_noise:
         raise NotImplementedError("random accelerations are not modelled in proximity operations (the relative arc has no impulse grid for them)")
+    if any(m.error.sigma_time_s for m in scn.manoeuvres):
+        raise NotImplementedError("manoeuvre time errors (`time_error`, `sigma_time_s`) are not modelled in proximity operations yet (the impulses are inside the cached arc)")
     sp, sb = scn.spacecraft[0], scn.small_body
     ast_ecl = prox.asteroid_view(sb, sp)                                       # the proximity description is in ecliptic axes
     R = _icrf_from_ecliptic(scn)
@@ -237,6 +244,8 @@ def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float
         raise ValueError("a handover needs a proximity scenario (`small_body=`)")
     if scn.accel_noise:
         raise NotImplementedError("random accelerations are not modelled in proximity operations")
+    if any(m.error.sigma_time_s for m in scn.manoeuvres):
+        raise NotImplementedError("manoeuvre time errors (`time_error`, `sigma_time_s`) are not modelled in proximity operations yet (the impulses are inside the cached arc)")
     sp, sb = scn.spacecraft[0], scn.small_body
     ast_ecl = prox.asteroid_view(sb, sp)
     R = _icrf_from_ecliptic(scn)
@@ -337,7 +346,8 @@ def _flyby(scn: Scenario, reg: Registry):
         elif kind == 2:
             cur = seg_h
         segments.append(cur)
-    return [Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments))], np.asarray(t_all, float), ()
+    return ([Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments), epochs=chains[0].epochs)], np.asarray(t_all, float),
+            ())
 
 
 @dataclass(frozen=True)
@@ -383,7 +393,7 @@ class Patches:
             if kind != 1:
                 cur = after[patch_of[k]]
             segments.append(cur)
-        chain = Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments))
+        chain = Chain(seg_h, sl.start, impulses=imp, bounds=bounds, segments=tuple(segments), epochs=chains[0].epochs)
         self._check_hyperbolic(scn, reg, chain, np.asarray(t_all, float), after)
         return [chain], np.asarray(t_all, float), ()
 

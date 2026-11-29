@@ -318,9 +318,15 @@ class LinkSettings:
 class ExecutionError:
     """How well a manoeuvre is executed: the error of the velocity change that the data after it must recover. Isotropic `sigma_kms`
     per axis [km/s] plus a gain error `sigma_gain` (a fraction of the size |dv|) along the burn direction; give `sigma_gain=0.0`
-    for none. One table serves `ManoeuvreSettings.error` and `ExecutionError` arguments of the design helpers."""
+    for none. `sigma_time_s`: 1-sigma of the execution time [s] (the burn happens early or late; 0: at its time). One table serves
+    `ManoeuvreSettings.error` and `ExecutionError` arguments of the design helpers."""
     sigma_kms: float
     sigma_gain: float
+    sigma_time_s: float = 0.0
+
+    def __post_init__(self):
+        if self.sigma_time_s < 0:
+            raise ValueError(f"sigma_time_s must not be negative: {self.sigma_time_s!r}")
 
 
 @dataclass(frozen=True)

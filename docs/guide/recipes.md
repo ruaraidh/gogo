@@ -174,16 +174,20 @@ print(shifted.describe().splitlines()[3])
 ## Move or change a manoeuvre
 
 ```python
-def with_burn(at=days(10), error_kms=1e-5, gain_error=0.0):
+def with_burn(at=days(10), error_kms=1e-5, gain_error=0.0, time_error=None):
     arcs = base.trajectories["probe"]
-    return replace(base, trajectories={"probe": Trajectory(arcs.elements[0], Impulse("tcm", at=at, dv_kms=(0.0, 2e-3, 0.0), error_kms=error_kms, gain_error=gain_error, axes="equatorial"),
+    return replace(base, trajectories={"probe": Trajectory(arcs.elements[0], Impulse("tcm", at=at, dv_kms=(0.0, 2e-3, 0.0), error_kms=error_kms, gain_error=gain_error,
+                                                                                     time_error=time_error, axes="equatorial"),
                                                            Arc("after", Kepler(central="sun")), prior=arcs.prior)})
 
 planned, later, sloppy_burn = with_burn(), with_burn(at=days(14)), with_burn(error_kms=1e-4, gain_error=0.02)
+late_or_early = with_burn(time_error=seconds(60))        # the time of the burn is uncertain by a minute (1-sigma)
 assert [i.name for i in planned.trajectories["probe"].impulses] == ["tcm"] and later.trajectories["probe"].impulses[0].at == days(14)
 ```
 
 The impulses of a spacecraft are `scn.trajectories[name].impulses`; a trajectory is immutable, so a change is a new `Trajectory` with the same arcs.
+`time_error` makes the time of the burn uncertain: one more estimated parameter (the delay, nominal zero), which the data after the burn must
+recover; a later burn leaves the old velocity on for longer, so it moves the state after it by about |dv| per second of delay.
 
 ## Random accelerations
 
