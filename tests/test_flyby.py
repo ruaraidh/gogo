@@ -10,7 +10,7 @@ from scipy.integrate import solve_ivp
 from gogo import scenario as sc, reference as ref, flyby as F
 from core_api import E, param_rotation
 from gogo.core import observables as O
-from gogo.core.dynamics import kepler_propagate, planet_state
+from gogo.core.dynamics import kepler_propagate
 from gogo.settings import FlybySettings, PLANETS
 
 
@@ -58,20 +58,25 @@ def test_hyperbolic_propagation(dt):
     assert np.abs(J - J8).max() < 1e-9 * np.abs(J).max()
 
 
-def test_planet_state_matches_independent_orbit():
-    for name in PLANETS:
-        P = PLANETS[name]
-        po = ref.PlanetOrbit(a=P["a_au"] * ref.AU, e=P["e"], inc=np.radians(P["inc_deg"]), node=np.radians(P["node_deg"]),
-                             varpi=np.radians(P["varpi_deg"]), lam0=np.radians(P["lam0_deg"]))
-        el = jnp.asarray([po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu, P["mu"]])
-        for t in (0.0, 30 * DAY, 200 * DAY):
-            r, v = planet_state(t, el)
-            r0, v0 = po.state(t)
-            assert np.allclose(r, r0[0], rtol=1e-12) and np.allclose(v, v0[0], rtol=1e-12)
-            # energy and angular momentum of a Kepler orbit
-            assert abs(0.5 * np.dot(v, v) - po.mu / np.linalg.norm(r) + po.mu / (2 * po.a)) < 1e-9
-            h = np.cross(r, v)
-            assert abs(np.arccos(h[2] / np.linalg.norm(h)) - po.inc) < 1e-12
+def test_the_flyby_planets_are_the_environments():
+    """A flyby planet is the planet of the scenario environment (DE440): the design's Body is the environment's offset rotated to ecliptic axes,
+    and its heliocentric orbit is the planet's (semi-major axis from the energy, inclination to the ecliptic)."""
+    import dbep
+    from gogo.backends import environment
+    from gogo.epoch import seconds_past_j2000
+    scn = scenario("venus")
+    t0 = seconds_past_j2000(scn.start_epoch)
+    known = {"venus": (0.7233, 3.39), "mars": (1.5237, 1.85), "earth": (1.0000, 0.0)}           # a [AU], inclination [deg] (J2000 mean elements)
+    for name, (a_au, inc) in known.items():
+        po, mu, _, _ = F.planet_orbit(scn, name)
+        assert po.name == PLANETS[name]["frame"] and mu == PLANETS[name]["mu"]
+        r, v = (x[0] for x in po.state(30 * DAY))
+        x = np.asarray(environment().pose(dbep.Frame(po.name, "ECLIPJ2000"), dbep.Frame("SUN", "ECLIPJ2000"), t0 + 30 * DAY).offset)
+        assert np.max(np.abs(np.concatenate([r, v]) - x)) < 1e-6                  # km at 2e8 km: rounding of the jitted evaluation
+        a = 1.0 / (2.0 / np.linalg.norm(r) - v @ v / ref.MU_SUN)
+        assert a / ref.AU == pytest.approx(a_au, abs=0.01 if name != "earth" else 0.02)        # the Earth (not the barycentre) wobbles with the Moon
+        h = np.cross(r, v)
+        assert np.degrees(np.arccos(h[2] / np.linalg.norm(h))) == pytest.approx(inc, abs=0.05)
 
 
 @pytest.mark.parametrize("planet,kw", [("venus", {}), ("mars", dict(approach_az_deg=180.0, b_t_km=20000.0)),

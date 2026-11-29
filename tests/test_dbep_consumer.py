@@ -110,7 +110,7 @@ def test_observation_jacobians_equal_finite_differences_of_the_pipeline(name):
 
 
 def test_a_flyby_arc_reaches_the_chain_heliocentric_through_dbep_converted():
-    """Step G1b: the planetocentric arc of a flyby is requested relative to the Sun (dbep.Converted with gogo's planet model), so every arc of the
+    """Step G1b: the planetocentric arc of a flyby is requested relative to the Sun (dbep.Converted with the scenario environment, DE440), so every arc of the
     chain shares one heliocentric ICRF state and the chain does no frame arithmetic at the patches."""
     model, _ = compile_model(cases.CASES["flyby"]())
     segs = [sg for ch in model.trajectory.chains for sg in ch.arc_segments()]
@@ -118,5 +118,5 @@ def test_a_flyby_arc_reaches_the_chain_heliocentric_through_dbep_converted():
     assert plan, "the flyby has no planetocentric arc"
     b = backend.for_segment(plan[0])
     assert isinstance(b, dbep.Converted)
-    assert [s.centre for s in b.describe().state] == ["SUN", "SUN"] and "gogo-kepler-planets" in b.describe().ephemeris
+    assert [s.centre for s in b.describe().state] == ["SUN", "SUN"] and "de440" in b.describe().ephemeris
     assert not hasattr(model.geometry, "axes")                                        # one set of axes in the core: ICRF

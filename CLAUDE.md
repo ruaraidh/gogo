@@ -20,11 +20,13 @@ and 12, before changing `gogo/core`. The spec is not in this repository: if no c
 * **Gradients through the information accumulator treat the returned Jacobians as constants.** Gradients with respect to pass duration, observation accuracy and missing passes are gogo's own.
 * **Scaling of badly conditioned slices (GM against position in km) is the registry's job**, not the back-end's.
 * **Units:** km, s, kg. Times in gogo's interface stay `Duration`s; inside gogo, seconds since the scenario start. The boundary to a back-end adds the start epoch (TDB seconds past
-  J2000). gogo treats UTC as TDB today; the UTC to TDB conversion (about 69 s) arrives with didi (step G3 of the plan) and moves golden numbers that use real ephemerides.
+  J2000): `gogo.epoch.seconds_past_j2000` converts the UTC start epoch to TDB with the leap seconds (the same table as `didi.timescales`, checked by a test).
 * **Golden tests: strict for refactors, re-recorded for intended physics changes** (AGENTS.md, "Golden results"). Nothing in the legacy numerical path (`gogo/core/numeric.py`, `_dop853.py`)
   is removed until its replacement passes the independent checks (finite differences, invariance, oracle integrations with the same forces) and the benchmark is no slower than
   stated in the migration plan. Where the maths is unchanged (the analytic back-ends, steps G0, G1, the frames work) the golden tests hold at the existing family tolerances.
   The legacy numerical path is not wrapped as a back-end: proximity operations move to didi directly.
+* **One environment:** the planets, the Earth's orbit and its rotation are the scenario environment's (`gogo/backends/environment.py`: didi's `DidiEnvironment`, DE440 and its Earth
+  rotation), registered as the core's factory; outside the core, `gogo/ephemeris.py` reads the same instance. gogo has no planet or Earth-rotation model of its own (removed in G3).
 * Orientation-dependent observations (landmarks, lidar) use the scenario environment's `BODY:<B>` axes (DBE-P 0.9: `env.pose`, `dbep.transform`); gogo does not carry its own orientation model.
 
 ## Checks before you finish a migration step

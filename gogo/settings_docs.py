@@ -47,16 +47,12 @@ FIELD_DOCS = {
         "accel_noise": "Tuple of `AccelerationNoiseSettings` of this body.",
     },
     "EarthSettings": {
-        "a_au": "Semi-major axis of the Earth's orbit [AU].",
-        "e": "Eccentricity of the Earth's orbit.",
-        "varpi_deg": "Longitude of perihelion [deg], ecliptic.",
-        "lam0_deg": "Mean longitude at the start epoch [deg], ecliptic; None: computed from the start epoch (Standish mean elements).",
         "obliquity_deg": "Obliquity of the ecliptic [deg]: the rotation between the equatorial and the ecliptic axes. Fixed at the J2000 mean obliquity, 84381.448 arcsec (any other value is refused): it defines the ecliptic axes that gogo and its back-ends share.",
     },
     "StationSettings": {
         "name": "Name of the station, unique in the scenario: tracking entries and events refer to it.",
         "lat_deg": "Geodetic latitude [deg].",
-        "lon_deg": "East longitude [deg]; the Earth rotation angle follows from `Scenario.start_epoch`.",
+        "lon_deg": "East longitude [deg] (geographic, fixed in BODY:EARTH: the Earth rotation of the scenario environment).",
         "radius_km": "Distance from the Earth centre [km].",
     },
     "TrackingSettings": {
@@ -143,7 +139,6 @@ FIELD_DOCS = {
         "b_t_km": "B-plane aim, T component [km] (T = S x ecliptic north).",
         "b_r_km": "B-plane aim, R component [km] (R = S x T).",
         "patch_radius_km": "Distance from the planet at which the planetocentric arc starts and ends [km]; None: its sphere of influence.",
-        "lam0_deg": "Mean longitude of the planet at the start epoch [deg]; None: computed from the date (Standish mean elements; the Earth of the scenario for the Earth).",
     },
     "SmallBodySettings": {
         "name": "How links, results and the `origin` of the spacecraft state refer to the body.",

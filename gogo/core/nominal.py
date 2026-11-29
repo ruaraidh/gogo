@@ -41,18 +41,16 @@ class Nominal:
     """Nominal motion of body `body` of a scenario and the geometry around it (stations, Earth), as the schedule code wants it."""
 
     def __init__(self, scn: Scenario, body: int = 0):
-        from ..model import _earth_orbit
         self.traj = compile_trajectory(scn).trajectory
         self.body = body
         dyn = scn.spacecraft[0].dynamics
         self.heliocentric = scn.flyby is not None or dyn in ("kepler", "proximity")
-        self.stations = [station_body_fixed(np.radians(s.lat_deg), np.radians(scn.gmst_deg + s.lon_deg), s.radius_km) for s in scn.stations]
+        self.stations = [station_body_fixed(np.radians(s.lat_deg), np.radians(s.lon_deg), s.radius_km) for s in scn.stations]
         # the schedule code reads heliocentric states in ecliptic axes; the model is ICRF, so they are rotated once (`_out`)
         self._to_ecl = reported_rotation(scn)
         # the Earth's orbit and rotation from the scenario's environment: the instance the engine's geometry uses (DBE-P 0.9, section 8.7)
         self._t0 = seconds_past_j2000(scn.start_epoch)
-        e = _earth_orbit(scn) if self.heliocentric else None
-        self._env = backend.environment(None, (e.a, e.e, e.varpi, e.lam0, ref.MU_SUN) if e is not None else None, self._t0)
+        self._env = backend.environment()
         self.earth = _EarthView(self) if self.heliocentric else None
         self.p_nom = self._state(np.zeros(1))[0]
         ch = self.traj.chains[body]

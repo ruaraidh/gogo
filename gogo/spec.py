@@ -136,10 +136,8 @@ class Kepler(_Dynamics):
 @dataclass(frozen=True, kw_only=True)
 class Planetocentric(_Dynamics):
     """Two-body motion about the planet `planet` ('venus' | 'mars' | 'earth') on its heliocentric orbit: the arc of a flyby between two patches. It has
-    no state of its own (it continues the arc before the patch). `lam0_deg`: mean longitude of the planet at the start of the scenario (default: from the
-    date; the Earth of the scenario for 'earth')."""
+    no state of its own (it continues the arc before the patch). The planet's motion is DE440's (the scenario environment)."""
     planet: str
-    lam0_deg: float | None = None
 
     def __post_init__(self):
         _Dynamics.__post_init__(self)
@@ -149,7 +147,7 @@ class Planetocentric(_Dynamics):
             raise ValueError(f"unknown planet {self.planet!r}; available: {', '.join(S.PLANETS)}")
 
     def same_motion(self, other) -> bool:
-        return isinstance(other, Planetocentric) and (self.planet, self.lam0_deg) == (other.planet, other.lam0_deg)
+        return isinstance(other, Planetocentric) and self.planet == other.planet
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -223,7 +221,7 @@ class Flyby:
     time `encounter`, the incoming excess speed `v_inf_kms`, its direction (`approach_az_deg` in the planet's orbit plane from its heliocentric
     velocity, towards its outward radial direction; `approach_el_deg` out of that plane) and the B-plane aim (`b_t_km`, `b_r_km`). The planetocentric arc
     runs between the two points `patch_radius_km` from the planet (default: its sphere of influence). The state at the start
-    follows from the design, so a flyby trajectory has no state of its own. `lam0_deg`: mean longitude of the planet at the start (default: from the date)."""
+    follows from the design, so a flyby trajectory has no state of its own. The planet's motion is DE440's (the scenario environment)."""
     planet: str
     encounter: object
     v_inf_kms: float
@@ -232,7 +230,6 @@ class Flyby:
     approach_az_deg: float = 0.0
     approach_el_deg: float = 0.0
     patch_radius_km: float | None = None
-    lam0_deg: float | None = None
 
     def __post_init__(self):
         check_time(self.encounter, "`encounter`")
@@ -521,7 +518,7 @@ def _lower_trajectory(name: str, traj: Trajectory, start: str, t_end: float):
     if flyby is not None:
         fl = S.FlybySettings(planet=flyby.planet, encounter_day=resolve_time(flyby.encounter, start, "`encounter`") / DAY, v_inf_kms=flyby.v_inf_kms,
                              approach_az_deg=flyby.approach_az_deg, approach_el_deg=flyby.approach_el_deg, b_t_km=flyby.b_t_km, b_r_km=flyby.b_r_km,
-                             patch_radius_km=flyby.patch_radius_km, lam0_deg=flyby.lam0_deg)
+                             patch_radius_km=flyby.patch_radius_km)
         return S.SpacecraftSettings(dynamics="kepler", **kw), None, fl, None
     dyn = traj.elements[0].dynamics
     kw.update(dyn.state_fields(), axes=dyn.axes)
@@ -544,7 +541,7 @@ def _lower_trajectory(name: str, traj: Trajectory, start: str, t_end: float):
     elif traj.patches:
         from .core.compile import Patches
         els = traj.elements
-        pn, pt, pl, lam, into = [], [], [], [], []
+        pn, pt, pl, into = [], [], [], []
         for k in range(1, len(els), 2):
             if isinstance(els[k], Patch):
                 before, after = els[k - 1].dynamics, els[k + 1].dynamics
@@ -553,9 +550,8 @@ def _lower_trajectory(name: str, traj: Trajectory, start: str, t_end: float):
                 pn.append(els[k].name)
                 pt.append(resolve_time(els[k].at, start, f"patch {els[k].name!r}"))
                 pl.append(planetary.planet)
-                lam.append(planetary.lam0_deg)
                 into.append(ent)
-        chain = Patches(tuple(pn), tuple(pt), tuple(pl), tuple(lam), tuple(into))
+        chain = Patches(tuple(pn), tuple(pt), tuple(pl), tuple(into))
     return S.SpacecraftSettings(**kw), small, None, chain
 
 
@@ -875,7 +871,7 @@ def _trajectory_from(sp: S.SpacecraftSettings, scn: S.Scenario) -> Trajectory:
     if scn.flyby is not None:
         f = scn.flyby
         fl = Flyby(planet=f.planet, encounter=days(f.encounter_day), v_inf_kms=f.v_inf_kms, b_t_km=f.b_t_km, b_r_km=f.b_r_km,
-                   approach_az_deg=f.approach_az_deg, approach_el_deg=f.approach_el_deg, patch_radius_km=f.patch_radius_km, lam0_deg=f.lam0_deg)
+                   approach_az_deg=f.approach_az_deg, approach_el_deg=f.approach_el_deg, patch_radius_km=f.patch_radius_km)
         return Trajectory(fl, *imps, prior=prior, noise=noise)
     dyn = _dynamics_from(sp, scn)
     follow = replace(dyn, cartesian=None, kepler=None, keprad=None, axes=None, **({"origin": None} if hasattr(dyn, "origin") else {}))

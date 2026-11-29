@@ -42,3 +42,20 @@ the number of grid nodes: 0.1 s for the 28 nodes of the golden `proximity_manoeu
 (`tests/test_smallbody.py`): didi computes every Jacobian block of each step and its dense output recomputes the nodes of a step, about three
 integrations' worth. The cache is remembered per scenario (the tracking does not change it). Reading it is as fast as before (the same Hermite
 interpolation).
+
+## DE440 and didi's Earth rotation (step G3)
+
+The geometry evaluates didi's environment: the Earth from DE440's Chebyshev segments, the stations through `BODY:EARTH` (the Earth rotation
+angle and the IAU 1976 precession). A station transform costs 0.6 us per epoch (vmapped, with the angular velocity), about four times gogo's
+former single rotation about z; DE440's Earth is cheaper than the former Kepler solve. Pass windows are remembered per scenario
+(`schedule.numbered_windows`): they depend on the settings only, and recomputing them (the stations on dense time grids) was most of a warm
+evolution. Warm evolution of the golden cases, median of 9, before (main at G2) and after:
+
+| Case | Before | After |
+|---|---|---|
+| cruise | 4.3 ms | 7.0 ms |
+| Earth orbiter | 52.5 ms | 5.6 ms |
+| Kepler | 74.3 ms | 16.6 ms |
+| flyby | 183.4 ms | 26.8 ms |
+
+Compilation of an evolution grows by 1 to 2.5 s (didi's environment and its tables: cruise 2.5 -> 5.0 s, Earth orbiter 5.5 -> 7.1 s).

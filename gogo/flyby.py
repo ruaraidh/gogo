@@ -22,31 +22,23 @@ import jax.numpy as jnp
 
 from . import epoch
 from . import reference as ref
-from .core.dynamics import MU_SUN, kepler_propagate, planet_state
-from .model import earth_lam0_deg
+from .core.dynamics import MU_SUN, kepler_propagate
+from .ephemeris import Body
 from .settings import PLANETS, DAY, HOUR, Scenario
 
 K_ECL = np.array([0.0, 0.0, 1.0])
 
 _kepler = jax.jit(kepler_propagate, static_argnames=("n_iter", "hyperbolic"))
-_planet = jax.jit(planet_state)
 _DESIGNS: dict = {}
 
 
-def planet_orbit(scn: Scenario, planet: str | None = None, lam0_deg: float | None = None):
-    """(PlanetOrbit, mu_planet, radius, soi) of a planet: the flyby planet of the scenario, or `planet` (with `lam0_deg`, its mean longitude at the
-    start, default from the date). The Earth is the Earth of the scenario."""
+def planet_orbit(scn: Scenario, planet: str | None = None):
+    """(Body, mu_planet, radius, soi) of a planet: the flyby planet of the scenario, or `planet`. The Body is the planet of the scenario
+    environment (DE440; `state(t)` heliocentric, ecliptic axes, t after the start)."""
     if planet is None:
-        planet, lam0_deg = scn.flyby.planet, scn.flyby.lam0_deg
+        planet = scn.flyby.planet
     P = PLANETS[planet]
-    if planet == "earth":
-        e = scn.earth
-        po = ref.PlanetOrbit(a=e.a_au * ref.AU, e=e.e, varpi=np.radians(e.varpi_deg), lam0=np.radians(earth_lam0_deg(scn)))
-    else:
-        lam0 = epoch.mean_longitude_deg(planet, scn.start_epoch) if lam0_deg is None else lam0_deg
-        po = ref.PlanetOrbit(a=P["a_au"] * ref.AU, e=P["e"], inc=np.radians(P["inc_deg"]), node=np.radians(P["node_deg"]),
-                             varpi=np.radians(P["varpi_deg"]), lam0=np.radians(lam0))
-    return po, P["mu"], P["radius_km"], P["soi_km"]
+    return Body(P["frame"], epoch.seconds_past_j2000(scn.start_epoch)), P["mu"], P["radius_km"], P["soi_km"]
 
 
 # --------------------------------------------------------------------------------------------------- B-plane
@@ -92,7 +84,7 @@ def bplane(x, mu, t=0.0, k=None):
 @dataclass
 class FlybyDesign:
     p0: np.ndarray            # heliocentric ecliptic state at t = 0 [km, km/s]
-    planet: ref.PlanetOrbit
+    planet: Body              # the planet (scenario environment), heliocentric ecliptic
     mu_planet: float
     radius_km: float
     t_in: float               # patch epochs [s]
@@ -113,7 +105,7 @@ class FlybyDesign:
 def design(scn: Scenario) -> FlybyDesign:
     """Nominal flyby of a scenario (cached per scenario: the design is called often)."""
     try:
-        key = (scn.flyby, scn.earth)
+        key = (scn.flyby, scn.earth, scn.start_epoch)
         hash(key)
     except TypeError:
         return _design(scn)
@@ -154,14 +146,10 @@ def _design(scn: Scenario) -> FlybyDesign:
         raise ValueError(f"the planetocentric arc starts {t_in / DAY:.2f} d after the epoch: increase encounter_day (> {tau / DAY:.2f} d)")
     kp = lambda x0, dt, mu: np.concatenate([np.asarray(z) for z in _kepler(jnp.asarray(x0[:3]), jnp.asarray(x0[3:]), dt, mu, 30, True)])
     x_in = kp(x_peri, -tau, mu_p)
-    xh_in = x_in + np.concatenate([np.asarray(z) for z in _planet(t_in, _planet_array(po, mu_p))])
+    xh_in = x_in + np.concatenate([z[0] for z in po.state(t_in)])
     p0 = kp(xh_in, -t_in, MU_SUN)
     turn = 2.0 * np.degrees(np.arcsin(1.0 / e))
     return FlybyDesign(p0, po, mu_p, radius, t_in, t_out, t_enc, x_in, S, T, R, fl.b_t_km, fl.b_r_km, rper, e, vinf, turn)
-
-
-def _planet_array(po, mu_p):
-    return jnp.asarray([po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu, mu_p], float)
 
 
 # ------------------------------------------------------------------------------------------------ B-plane knowledge

@@ -311,10 +311,8 @@ def _flyby(scn: Scenario, reg: Registry):
     sl = reg.add(Param(f"{sp.name}.state", _rotate_state(d.p0, R), factor, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
     chains, t_imp = _impulses(scn, reg, [Chain(None, sl.start)])
     imp, t_imp = chains[0].impulses, np.asarray(t_imp, float)
-    po = d.planet
     seg_h = Kepler(ref.MU_SUN, n_it)
-    seg_p = Planetocentric(d.mu_planet, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
-                           epoch=seconds_past_j2000(scn.start_epoch))
+    seg_p = Planetocentric(d.mu_planet, n_it, d.planet.name, epoch=seconds_past_j2000(scn.start_epoch))
     items = [(t_imp[k], 1, j0, k) for j0, k in imp]
     t_all = list(t_imp) + [d.t_in, d.t_out]
     items += [(d.t_in, 0, None, len(t_imp)), (d.t_out, 2, None, len(t_imp) + 1)]
@@ -333,8 +331,8 @@ def _flyby(scn: Scenario, reg: Registry):
 @dataclass(frozen=True)
 class Patches:
     """The patches of a chain that changes its central body (set as `Scenario.chain` by the interface): at the epochs `times` [s], in time order, the
-    motion goes from heliocentric to planetocentric about `planets[k]` (a name, with the mean longitude `lam0_deg[k]` at the start, None: from
-    the date) or back. `into[k]` says which: True when patch k enters the planetocentric arc named `names[k]`, False when it leaves it.
+    motion goes from heliocentric to planetocentric about `planets[k]` (a name of `settings.PLANETS`; its motion is the scenario environment's)
+    or back. `into[k]` says which: True when patch k enters the planetocentric arc named `names[k]`, False when it leaves it.
 
     A callable `(scenario, registry) -> (chains, impulse times, caches)`, the form that `compile_model` takes as `bodies=`: the epoch state is the one
     of the scenario's spacecraft (a heliocentric Kepler arc), its manoeuvres and random accelerations are impulses in whichever arc they fall,
@@ -342,7 +340,6 @@ class Patches:
     names: tuple
     times: tuple
     planets: tuple
-    lam0_deg: tuple
     into: tuple
 
     def __call__(self, scn: Scenario, reg: Registry):
@@ -355,11 +352,10 @@ class Patches:
         imp, t_imp = chains[0].impulses, np.asarray(t_imp, float)
         seg_h = Kepler(ref.MU_SUN, n_it)
         after = []                                                            # the segment after each patch
-        for planet, lam0, into in zip(self.planets, self.lam0_deg, self.into):
+        for planet, into in zip(self.planets, self.into):
             if into:
-                po, mu_p, _, _ = fb.planet_orbit(scn, planet, lam0)
-                after.append(Planetocentric(mu_p, n_it, tuple(float(x) for x in (po.a, po.e, po.inc, po.node, po.varpi, po.lam0, po.mu)),
-                                            epoch=seconds_past_j2000(scn.start_epoch)))
+                po, mu_p, _, _ = fb.planet_orbit(scn, planet)
+                after.append(Planetocentric(mu_p, n_it, po.name, epoch=seconds_past_j2000(scn.start_epoch)))
             else:
                 after.append(seg_h)
         items = [(t_imp[k], 1, j0, k) for j0, k in imp]
@@ -435,12 +431,10 @@ def compile_model(scn: Scenario, events=None, bodies=None):
                       labels=[f"shared_bias[{g}].{c}" for g in range(len(sigmas)) for c in range(bias_dim)]))
     dyn = scn.spacecraft[0].dynamics
     heliocentric = scn.flyby is not None or dyn in ("kepler", "proximity")
-    earth = _earth_orbit(scn) if heliocentric else None
     planet = next((sg.planet for sg in (chains[0].segments or ()) if isinstance(sg, Planetocentric)), None)
     t_epoch = seconds_past_j2000(scn.start_epoch)
-    env = backend.environment(planet, (earth.a, earth.e, earth.varpi, earth.lam0, ref.MU_SUN) if heliocentric else None, t_epoch)
-    geom = Geometry([np.radians(s.lat_deg) for s in scn.stations], [np.radians(scn.gmst_deg + s.lon_deg) for s in scn.stations],
-                    [s.radius_km for s in scn.stations], env=env, t_epoch=t_epoch, kind="kepler" if heliocentric else dyn,
-                    has_planet=planet is not None)
+    geom = Geometry([np.radians(s.lat_deg) for s in scn.stations], [np.radians(s.lon_deg) for s in scn.stations],
+                    [s.radius_km for s in scn.stations], env=backend.environment(), t_epoch=t_epoch, kind="kepler" if heliocentric else dyn,
+                    planet=planet)
     traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, seconds_past_j2000(scn.start_epoch))
     return Model(traj, geom, reg, bias_base, bias_dim), sources

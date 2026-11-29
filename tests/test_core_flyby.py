@@ -235,6 +235,6 @@ def test_the_linear_covariance_with_impulses_agrees_with_monte_carlo_of_the_chai
 def test_the_onboard_angles_of_a_flyby_look_at_the_planet():
     from gogo.core.geometry import Geometry
     model, _ = compile_model(cases.CASES["flyby"]())
-    assert model.geometry.has_planet
+    assert model.geometry.planet == "VENUS"
     ctx = model.geometry.link_context(5.0 * DAY, 0, 0)
     assert np.linalg.norm(np.asarray(ctx.rt)) > 1e7 and np.linalg.norm(np.asarray(ctx.vt)) > 10.0     # Venus: 1e8 km, 35 km/s

@@ -4,7 +4,6 @@ import pytest
 from datetime import datetime, timezone, timedelta
 
 from gogo import epoch as E, scenario as sc
-from gogo.model import earth_lam0_deg
 from states import Scenario, an_event, man, sky
 
 SC = sc.SpacecraftSettings(**sky())
@@ -19,12 +18,23 @@ def test_julian_date_and_gmst_known_values():
     assert abs(d % 360.0 - 15.04107) < 1e-4                                                     # one hour of sidereal rotation
 
 
-def test_mean_longitude_of_the_planets():
-    assert abs(E.mean_longitude_deg("earth", "2000-01-01T12:00:00") - 100.46457166) < 1e-9
-    d = E.mean_longitude_deg("earth", "2000-01-31T12:00:00") - E.mean_longitude_deg("earth", "2000-01-01T12:00:00")
-    assert abs(d - 29.569) < 1e-2                                                               # 30 days at 0.98565 deg/day
-    with pytest.raises(ValueError, match="known"):
-        E.mean_longitude_deg("pluto", "2030-01-01")
+def test_tdb_is_utc_plus_the_leap_seconds_and_32184_ms():
+    """seconds_past_j2000 is TDB: UTC + (TAI - UTC) + 32.184 s + (TDB - TT, under 1.7 ms)."""
+    for ep, dat in (("2000-01-01T12:00:00", 32), ("2016-12-31T23:59:59", 36), ("2017-01-01T00:00:00", 37), ("2030-01-01T00:00:00", 37),
+                    ("1990-06-01T00:00:00", 25)):
+        d = E.seconds_past_j2000(ep) - E.utc_seconds_past_j2000(ep)
+        assert abs(d - (32.184 + dat)) < 1.7e-3, ep
+    with pytest.raises(ValueError, match="1972"):
+        E.seconds_past_j2000("1969-07-20T20:17:00")
+
+
+def test_the_time_scales_agree_with_didis():
+    """gogo converts the start epoch (UTC to TDB), didi converts TDB back to UT1 = UTC for the Earth's rotation: the same leap seconds and the
+    same TDB - TT, so the round trip is exact to rounding."""
+    from didi.timescales import LEAP_SECONDS, ut1_seconds
+    assert E.LEAP_SECONDS == LEAP_SECONDS
+    for ep in ("2000-01-01T12:00:00", "2012-06-30T23:59:59", "2012-07-01T00:00:01", "2031-07-04T05:06:07"):
+        assert abs(float(ut1_seconds(E.seconds_past_j2000(ep))) - E.utc_seconds_past_j2000(ep)) < 1e-6, ep
 
 
 def test_parsing_accepts_strings_and_datetimes_and_rejects_nonsense():
@@ -66,11 +76,12 @@ def test_entries_outside_the_scenario_are_refused_with_a_clear_message():
 
 
 def test_the_earth_follows_the_date():
+    """The Earth of a scenario is the environment's (DE440) at the start epoch: about 0.9856 deg of heliocentric longitude per day."""
+    from gogo.model import _earth_orbit
     a, b = Scenario(spacecraft=(SC,), start_epoch="2030-01-01T00:00:00"), Scenario(spacecraft=(SC,), start_epoch="2030-04-01T00:00:00")
-    assert abs((earth_lam0_deg(b) - earth_lam0_deg(a)) % 360.0 - 89.0) < 2.0                                   # about 0.9856 deg/day for 90 days
+    la, lb = (np.degrees(np.arctan2(r[0, 1], r[0, 0])) for r, _ in (_earth_orbit(a).state(0.0), _earth_orbit(b).state(0.0)))
+    assert abs((lb - la) % 360.0 - 89.0) < 2.0
     assert abs(a.gmst_deg - E.gmst_deg("2030-01-01T00:00:00")) < 1e-12
-    fixed = sc.replace(a, earth=sc.EarthSettings(lam0_deg=10.0))
-    assert earth_lam0_deg(fixed) == 10.0                                                                         # an explicit value overrides the date
 
 
 def test_first_transit_helper_places_the_first_pass():

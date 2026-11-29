@@ -70,10 +70,6 @@ The Earth's heliocentric orbit and orientation, used for `dynamics = 'kepler'` a
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| <a id="earthsettings-a-au"></a>`a_au` | float | `1` | Semi-major axis of the Earth's orbit [AU]. |
-| <a id="earthsettings-e"></a>`e` | float | `0.0167` | Eccentricity of the Earth's orbit. |
-| <a id="earthsettings-varpi-deg"></a>`varpi_deg` | float | `102.9` | Longitude of perihelion [deg], ecliptic. |
-| <a id="earthsettings-lam0-deg"></a>`lam0_deg` | float or None | `None` | Mean longitude at the start epoch [deg], ecliptic; None: computed from the start epoch (Standish mean elements). |
 | <a id="earthsettings-obliquity-deg"></a>`obliquity_deg` | float | `23.4393` | Obliquity of the ecliptic [deg]: the rotation between the equatorial and the ecliptic axes. Fixed at the J2000 mean obliquity, 84381.448 arcsec (any other value is refused): it defines the ecliptic axes that gogo and its back-ends share. |
 
 ## StationSettings
@@ -84,7 +80,7 @@ A ground station on the rotating Earth. Referred to by its `name` in tracking en
 |---|---|---|---|
 | <a id="stationsettings-name"></a>`name` | str | required | Name of the station, unique in the scenario: tracking entries and events refer to it. |
 | <a id="stationsettings-lat-deg"></a>`lat_deg` | float | required | Geodetic latitude [deg]. |
-| <a id="stationsettings-lon-deg"></a>`lon_deg` | float | required | East longitude [deg]; the Earth rotation angle follows from [`Scenario.start_epoch`](#scenario). |
+| <a id="stationsettings-lon-deg"></a>`lon_deg` | float | required | East longitude [deg] (geographic, fixed in BODY:EARTH: the Earth rotation of the scenario environment). |
 | <a id="stationsettings-radius-km"></a>`radius_km` | float | `6378.14` | Distance from the Earth centre [km]. |
 
 ## TrackingSettings
@@ -205,7 +201,6 @@ A patched-conic planetary flyby of the spacecraft (`dynamics = 'kepler'`): desig
 | <a id="flybysettings-b-t-km"></a>`b_t_km` | float | `15000` | B-plane aim, T component [km] (T = S x ecliptic north). |
 | <a id="flybysettings-b-r-km"></a>`b_r_km` | float | `0` | B-plane aim, R component [km] (R = S x T). |
 | <a id="flybysettings-patch-radius-km"></a>`patch_radius_km` | float or None | `None` | Distance from the planet at which the planetocentric arc starts and ends [km]; None: its sphere of influence. |
-| <a id="flybysettings-lam0-deg"></a>`lam0_deg` | float or None | `None` | Mean longitude of the planet at the start epoch [deg]; None: computed from the date (Standish mean elements; the Earth of the scenario for the Earth). |
 
 ## SmallBodySettings
 

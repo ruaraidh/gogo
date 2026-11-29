@@ -85,7 +85,7 @@ def brute_force_cruise(scn, t_eval, nq=600, shared_range_sigma=None):
 
     def h(t, q, kind):
         r, v = state(t, p0 + S @ q)
-        rs, vs = (np.asarray(x) for x in E.station_state(t, st.lat, st.lon0, st.radius))
+        rs, vs = (x[0] for x in st.state(t))                     # the station of the scenario environment
         d, dv = r - rs, v - vs
         rho = np.linalg.norm(d)
         if kind == "range":

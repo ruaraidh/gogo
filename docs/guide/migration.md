@@ -31,6 +31,7 @@ this table lists the changes.
 | `scn.spacecraft.manoeuvres` | `scn.spacecraft[0].manoeuvres` (or `scn.manoeuvres` for all) |
 | `range_km`, `ra_deg`, `dec_deg`, `velocity_kms`, `offset_*`, `OrbitSettings` | `cartesian=` / `kepler=` / `keprad=` with `origin` and `axes` |
 | `gmst_epoch_deg` | `start_epoch` (Earth rotation and planet positions follow from the date) |
+| `EarthSettings(a_au=, e=, varpi_deg=, lam0_deg=)`, `FlybySettings.lam0_deg`, `Planetocentric(lam0_deg=)` | removed: the Earth and the planets are DE440's |
 | indices for stations and bodies | names |
 | `AsteroidSettings`, `proximity.make_scenario` | `SmallBodySettings`, `SrpSettings`, `Scenario(small_body=..., spacecraft=(proximity spacecraft,))` |
 | `proximity.arc_sequence(ast, ...)` returning a dict | `arc_sequence(small_body, spacecraft, ...)` returning a `Design` (still a dict) with `.state`, `.manoeuvres(execution_error=)` |
@@ -38,8 +39,8 @@ this table lists the changes.
 | `analysis.dropout_study(scn)`, `schedule_gradients`, `noise_scaling`, `window_sweep`, `optimize.optimize_schedule` | `scn.dropouts()`, `scn.gradient()`, `scn.noise_scaling()`, `scn.window_sweep()`, `scn.optimise()` on the interface's `Scenario` (results with `.table()` and `.plot()`) |
 | `engine="fast"` | removed: the engine is `gogo.core`; `engine="reference"` selects the slow reference solver |
 
-Epochs: `start_epoch` replaces the Greenwich angle at the start; the Earth's position and the planets' mean longitudes follow from the date, so the
-geometry of a scenario changes with its start epoch (pass times of old scripts move; pin `start_epoch` or use `epoch_for_first_transit` to place
+Epochs: `start_epoch` (UTC) replaces the Greenwich angle at the start; the Earth's position, the planets and the Earth's rotation are the scenario
+environment's (didi's DE440 and Earth rotation, at the TDB of the date), so the geometry of a scenario changes with its start epoch (pass times of old scripts move; pin `start_epoch` or use `epoch_for_first_transit` to place
 the first pass). The obliquity is the J2000 value 84381.448 arcsec (23.43929111 deg) everywhere, and fixed.
 
 The repository also has `AGENTS.md`, a one-page guide for coding agents with the same rules.

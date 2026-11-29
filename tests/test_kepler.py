@@ -69,10 +69,9 @@ def test_sensitivities_match_reference_partials(scn, fm, rm):
 
 def test_transit_windows_are_centred_on_the_meridian(scn, rm):
     refm = rm[0]
-    st = scn.stations[0]
-    lst0 = np.radians(scn.gmst_deg + st.lon_deg)
+    st = refm.stations[0]                     # fixed in BODY:EARTH of the scenario environment: its meridian is the station's right ascension
     for tc in sc.transit_times(scn, 0, refm)[:4]:
-        d = refm.right_ascension(np.array([tc]))[0] - (lst0 + ref.OMEGA_EARTH * tc)
+        d = refm.right_ascension(np.array([tc]))[0] - st.right_ascension(np.array([tc]))[0]
         assert abs((d + np.pi) % (2 * np.pi) - np.pi) < 1e-9
     # RA drift makes the day slightly shorter than the sidereal day
     dts = np.diff(sc.transit_times(scn, 0, refm))

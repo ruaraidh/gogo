@@ -287,10 +287,9 @@ eng = SimpleNamespace(model_from_scenario=model_from_scenario, passes_from_scena
                        information_at=information_at, evolution=evolution, evolution_all=evolution_all, evolution_covariance=evolution_covariance,
                        nominal_states=nominal_states, sensitivities=sensitivities, register=O.register, Observable=O.Observable,
                        passes_from_reference=passes_from_reference, Passes=make_passes, Events=make_events)
-from gogo.core.geometry import station_state  # noqa: E402
 from gogo.core.dynamics import ecliptic_from_equatorial  # noqa: E402
 
-E = SimpleNamespace(link_context=link_context, with_p_nom=with_p_nom, bplane_of_parameters=bplane_of_parameters, pass_information_matrix=pass_information_matrix, earth_centre_state=earth_centre_state, OBS_RANGE=0, OBS_DOPPLER=1, rtn_axes=rtn_axes, manoeuvre_list=manoeuvre_list, station_state=station_state, ecliptic_from_equatorial=ecliptic_from_equatorial, spacecraft_state=spacecraft_state, sensitivity=sensitivity, scaled=scaled, max_concurrent=max_concurrent,
+E = SimpleNamespace(link_context=link_context, with_p_nom=with_p_nom, bplane_of_parameters=bplane_of_parameters, pass_information_matrix=pass_information_matrix, earth_centre_state=earth_centre_state, OBS_RANGE=0, OBS_DOPPLER=1, rtn_axes=rtn_axes, manoeuvre_list=manoeuvre_list, ecliptic_from_equatorial=ecliptic_from_equatorial, spacecraft_state=spacecraft_state, sensitivity=sensitivity, scaled=scaled, max_concurrent=max_concurrent,
                     knowledge_at=knowledge_at, knowledge_rtn_at=knowledge_rtn_at, state_covariance_at=state_covariance_at,
                     parameter_covariance_at=parameter_covariance_at, evolution_covariance=evolution_covariance, nominal_states=nominal_states,
                     model_from_scenario=model_from_scenario, passes_from_scenario=passes_from_scenario, Passes=Passes)

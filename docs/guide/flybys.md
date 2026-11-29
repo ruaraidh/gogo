@@ -18,19 +18,18 @@ scn = Scenario(trajectories={"probe": probe}, stations=..., sources=..., start="
 
 | Field | Meaning |
 |---|---|
-| `planet` | `"venus"`, `"mars"` or `"earth"` (`gogo.settings.PLANETS`: J2000 elements, gravitational parameter, radius, sphere of influence) |
+| `planet` | `"venus"`, `"mars"` or `"earth"` (`gogo.settings.PLANETS`: the planet's name in the scenario environment, gravitational parameter, radius, sphere of influence; its motion is DE440's) |
 | `encounter` | time of the periapsis (a duration after the start, or an epoch) |
 | `v_inf_kms` | incoming hyperbolic excess speed |
 | `approach_az_deg`, `approach_el_deg` | direction of the incoming excess velocity, measured from the heliocentric velocity of the planet: azimuth in the planet's orbit plane towards its outward radial direction (0: along its motion, 180: against it), elevation out of the plane |
 | `b_t_km`, `b_r_km` | aim point in the B-plane |
 | `patch_radius_km` | distance from the planet at which the planetocentric arc starts and ends (default: its sphere of influence) |
-| `lam0_deg` | mean longitude of the planet at the start (default: from the date; the Earth is the Earth of the scenario) |
 
 **The nominal trajectory is designed, not given.** The incoming excess velocity and the B-plane aim define the planetocentric
 hyperbola; the two patch epochs are where it reaches `patch_radius_km`; the heliocentric state at the epoch (the estimated
 state) follows by backward propagation. The trajectory therefore has no state of its own.
-The mission is generic: the epoch and the Earth's longitude are arbitrary, choose `Earth(lam0_deg=...)` if you want the
-Earth where the spacecraft is.
+The planets and the Earth are where DE440 puts them at the scenario's dates: choose the start epoch and the encounter for the geometry
+you want.
 
 `scn.describe()` prints the design (heliocentric state at the epoch, patch epochs, periapsis radius, eccentricity, turn
 angle, asymptote and the B-plane axes). A design that would start the planetocentric arc before

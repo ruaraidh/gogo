@@ -87,7 +87,7 @@ def test_evolution_is_pointwise_knowledge(scn, fm):
     for i in (0, len(t) // 2, len(t) - 1):
         kl, ks = eng.knowledge_at(model, passes, t[i])
         assert float(los[i]) == pytest.approx(float(kl), rel=1e-7)   # LOS is ~1e-5 of the total: noise-level
-        assert float(sky[i]) == pytest.approx(float(ks), rel=1e-12)
+        assert float(sky[i]) == pytest.approx(float(ks), rel=1e-11)   # rounding: the batched and the single evaluation of the station (DE440's Earth rotation) differ by 4e-12
 
 
 def test_knowledge_improves_within_each_pass_and_never_nan(scn, fm):
