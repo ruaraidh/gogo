@@ -132,3 +132,46 @@ def build_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, 
             k0 += L
         Ys[j, n[j] + 1:], dYs[j, n[j] + 1:], d2Ys[j, n[j] + 1:] = Ys[j, n[j]], dYs[j, n[j]], d2Ys[j, n[j]]     # padding, never read
     return N.Trajectory(jnp.asarray(h, float), jnp.asarray(Ys), jnp.asarray(dYs), jnp.asarray(d2Ys), jnp.asarray(b[:-1]))
+
+
+def arc_ends(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, t_start: float = 0.0, name: str = "smallbody"):
+    """The relative state (J, 6) and its sensitivities (J, 6, m) at the end of every arc between impulses (before the next impulse), the
+    columns as `build_cache`'s: what a targeting needs (the design of arc sequences, `gogo.proximity.design_sequence`) without the dense output
+    of the nodes, which is most of the cost of a cache. The same steps (blocks of at most BLOCK grid intervals, didi's step at most H_MAX) and the
+    same chaining as `build_cache`, so its values are the cache's at those epochs."""
+    man_t = np.asarray(man_t, float).reshape(-1)
+    man_dv = np.asarray(man_dv, float).reshape(-1, 3)
+    b = np.concatenate([[t_start], man_t, [t_end]])
+    n = np.rint(np.diff(b) / h).astype(int)
+    if np.any(n < 1) or np.any(np.abs(np.diff(b) - n * h) > 1e-6 * h):
+        raise ValueError("impulse times and the end of the arc must be multiples of the step h (see core.arc_cache.grid_step)")
+    M = len(man_t)
+    m = 6 + 2 + 3 * M + 6
+    sub = max(1, int(np.ceil(float(h) / H_MAX)))
+    ad = _adapter(name.lower(), float(h) / sub)
+    B = ad.describe().state[0].centre
+    s_cr = float(area_to_mass) * 1e-6
+    p = {f"gm:{B}": float(gm), "cr_a_m": float(cr) * s_cr}
+    i_gm, i_cr, i_dv, i_body = 6, 7, 8, 8 + 3 * M
+    z = np.concatenate([np.asarray(xr, float), np.asarray(xa, float)])
+    G = np.zeros((12, m))
+    G[:6, :6] = np.eye(6)
+    G[6:, i_body:] = np.eye(6)
+    xs, Gs = [], []
+    for j in range(len(n)):
+        k0 = 0
+        while k0 < n[j]:
+            L = int(min(BLOCK, n[j] - k0))
+            first = j > 0 and k0 == 0
+            dv = man_dv[j - 1] if first else np.zeros(3)
+            res = ad.step(jnp.asarray(z), {"dv": jnp.asarray(dv)}, t_epoch + float(b[j]) + k0 * float(h), L * float(h), p)
+            G_new = np.asarray(res.J["z"]) @ G
+            G_new[:, i_gm] += np.asarray(res.J["p"][f"gm:{B}"])
+            G_new[:, i_cr] += np.asarray(res.J["p"]["cr_a_m"]) * s_cr
+            if first:
+                G_new[:, i_dv + 3 * (j - 1):i_dv + 3 * j] += np.asarray(res.J["u"]["dv"])
+            G, z = G_new, np.asarray(res.z)
+            k0 += L
+        xs.append(z[:6].copy())
+        Gs.append(G[:6].copy())
+    return np.array(xs), np.array(Gs)

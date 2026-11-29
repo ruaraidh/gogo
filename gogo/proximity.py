@@ -292,9 +292,10 @@ def design_sequence(small_body, spacecraft, waypoints, durations_days, h_target:
 
     Returns a dict: `x0` (6) relative epoch state, `man_t` (n-1) [s], `man_dv` (n-1, 3) [km/s], `t_end` [s], `h` [s], `traj`.
 
-    The arcs come from the registered proximity back-end (didi's forces, `gogo.backends.didi_proximity`): the cache of each Newton step is
-    the scenario's. `t_epoch` [TDB s past J2000] is the epoch of the sequence's start; the forces depend on the states only (the Sun and the
+    The arcs come from didi (`gogo.backends.didi_proximity`): each Newton step uses the arc ends (`arc_ends`, no dense output), and the cache
+    of the result is built once by the registered builder, the scenario's. `t_epoch` [TDB s past J2000] is the epoch of the sequence's start; the forces depend on the states only (the Sun and the
     small body are in the state), so it only needs to lie inside the ephemeris coverage."""
+    from .backends.didi_proximity import arc_ends
     from .core import arc_cache as A
     from .core import backend
     build = backend.proximity_cache()
@@ -324,17 +325,17 @@ def design_sequence(small_body, spacecraft, waypoints, durations_days, h_target:
         u = np.array(u0, float)
 
     def residual(u, theta, jac=False):
+        """Position errors at the waypoints and their Jacobian in [v0, dv_1 .. dv_{n-1}], from the arc ends only (no dense output)."""
         x0 = np.concatenate([W[0], u[:3]])
-        traj = build(x0, xa, theta[0], theta[1], ast.area_to_mass_m2kg, man_t, u[3:].reshape(M, 3), t_end, h, t_epoch, name=small_body.name)
+        xs, Gs = arc_ends(x0, xa, theta[0], theta[1], ast.area_to_mass_m2kg, man_t, u[3:].reshape(M, 3), t_end, h, t_epoch, name=small_body.name)
         res, J = np.zeros(3 * n), np.zeros((3 * n, 3 * n))
         for j in range(1, n + 1):
-            x, Psi = A.interpolate(traj, t_b[j])
-            Psi = np.asarray(Psi)
-            res[3 * (j - 1):3 * j] = np.asarray(x)[:3] - W[j]
+            x, Psi = xs[j - 1], Gs[j - 1]
+            res[3 * (j - 1):3 * j] = x[:3] - W[j]
             J[3 * (j - 1):3 * j, 0:3] = Psi[:3, 3:6]
             for i in range(1, j):
                 J[3 * (j - 1):3 * j, 3 * i:3 * i + 3] = Psi[:3, 8 + 3 * (i - 1):8 + 3 * i]
-        return res, J, traj
+        return res, J, None
 
     for c in continuation:
         theta = theta0 * np.array([c, 1.0])
@@ -353,7 +354,9 @@ def design_sequence(small_body, spacecraft, waypoints, durations_days, h_target:
             u, res, J, traj = un, rn, Jn, trn
         else:
             raise RuntimeError(f"design_sequence: no convergence at GM factor {c}, residual {np.max(np.abs(res)):.3g} km")
-    d = Design(x0=np.concatenate([W[0], u[:3]]), man_t=man_t, man_dv=u[3:].reshape(M, 3), t_end=t_end, h=h, traj=traj, theta=theta0, u=u)
+    x0 = np.concatenate([W[0], u[:3]])
+    traj = build(x0, xa, theta0[0], theta0[1], ast.area_to_mass_m2kg, man_t, u[3:].reshape(M, 3), t_end, h, t_epoch, name=small_body.name)
+    d = Design(x0=x0, man_t=man_t, man_dv=u[3:].reshape(M, 3), t_end=t_end, h=h, traj=traj, theta=theta0, u=u)
     d.small_body_name = small_body.name
     return d
 
