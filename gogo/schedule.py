@@ -122,7 +122,25 @@ def _orbit_windows(scn: Scenario, trk: TrackingSettings):
             if min(c + h, hi) > max(c - h, lo)]
 
 
+_WINDOWS: dict = {}
+
+
 def numbered_windows(scn: Scenario, trk: TrackingSettings):
+    """`_numbered_windows`, remembered per (scenario, tracking entry): the windows depend on the settings only, and a study evaluates the same
+    scenario many times (the geometry behind them, the environment's stations on dense time grids, is the cost of a warm evolution)."""
+    try:
+        key = (scn, trk)
+        hash(key)
+    except TypeError:                                    # an array in the settings: no cache
+        return _numbered_windows(scn, trk)
+    if key not in _WINDOWS:
+        if len(_WINDOWS) > 256:
+            _WINDOWS.clear()
+        _WINDOWS[key] = tuple(_numbered_windows(scn, trk))
+    return list(_WINDOWS[key])
+
+
+def _numbered_windows(scn: Scenario, trk: TrackingSettings):
     """[(pass_number, start, end)] with the 1-based number of the transit each window belongs to.
 
     Window = requested interval (centre = transit + offset_hours, length pass_hours) intersected with the
