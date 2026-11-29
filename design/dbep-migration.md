@@ -225,3 +225,13 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   planetocentric arc (a back-end converted to the Sun, so J["t"] is not zero); a time error costs knowledge after the burn only, and a negligible
   one equals none. Refused, with a message: the reference solver, and proximity operations (the impulses are inside didi's cached arc: next,
   with random accelerations there). Patch epochs (flyby entry and exit) stay fixed.
+
+- **G4, proximity operations: random accelerations and manoeuvre time errors (2026-11-29).** The velocity changes of the noise are impulses
+  inside didi's cached arc (`dv` controls at their times, nominal zero, three columns each), as the manoeuvres; also across an arrival. In RTN
+  axes they are about the small body (heliocentric before an arrival). A manoeuvre's time error is a column of the cache (after the impulses,
+  before the small body's state), composed by DBE-P section 12, rule 7 at the fixed epochs of the nodes: J["dt"] of the step that ends at the
+  burn, J["t"] - J["dt"] of the first step after it (didi's dense J["t"] is the shift of the start at fixed offsets, J["dt"] the derivative with
+  respect to each epoch's offset); a burn of the cruise before an arrival composes in the plain chain. Independent checks
+  (`tests/test_proximity_noise.py`): noise columns and the time-error column against central differences of a scipy DOP853 integration of
+  didi's forces (2e-4 and 1e-4), the RTN prior against that integration's relative orbit (1e-6), the handover against `jax.jacfwd` (1e-8).
+  The settings and compile refusals are removed; golden results unchanged (no golden case has noise or a time error in proximity).

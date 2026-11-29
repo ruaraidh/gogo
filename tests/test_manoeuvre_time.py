@@ -112,6 +112,3 @@ def test_refusals_and_the_interface():
     assert "time 60 s" in sc.describe(scn)
     with pytest.raises(NotImplementedError, match="time errors"):
         sc.evolution(scn, engine="reference")
-    prox = with_time_error(cases.CASES["proximity_manoeuvres"]())
-    with pytest.raises(NotImplementedError, match="proximity"):
-        compile_trajectory(prox)

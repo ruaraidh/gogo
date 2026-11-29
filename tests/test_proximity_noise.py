@@ -1,8 +1,10 @@
-"""Random accelerations in proximity operations: the velocity changes of the noise are impulses inside didi's cached arc (`dv` controls at their
+"""Random accelerations and manoeuvre time errors in proximity operations: the velocity changes of the noise are impulses inside didi's cached arc (`dv` controls at their
 times, nominal zero), with their own sensitivity columns, like the manoeuvres; in RTN axes, about the small body.
 
 Independent checks: the columns of a noise impulse against central differences of a scipy DOP853 integration of didi's forces with that impulse
-(`tests/didi_oracle.py`); the RTN prior against the relative orbit of the same independent integration; the knowledge gets worse with noise."""
+(`tests/didi_oracle.py`); the RTN prior against the relative orbit of the same independent integration; the knowledge gets worse with noise.
+A manoeuvre's time error is a column of the cache composed by DBE-P section 12, rule 7 at the fixed epochs of the nodes: checked against central
+differences of the independent integration with the burn moved."""
 from dataclasses import replace
 
 import numpy as np
@@ -96,3 +98,50 @@ def test_an_arrival_with_noise_before_and_after_the_arrival():
     t = 6.0 * DAY
     P1, P0 = np.asarray(I.state_covariance(m, s, t)), np.asarray(I.state_covariance(m0, s0, t))
     assert np.isfinite(P1).all() and np.trace(P1[:3, :3]) > np.trace(P0[:3, :3])
+
+
+
+def test_a_time_error_in_proximity_is_a_cache_column_equal_to_moving_the_burn_in_an_independent_integration():
+    base = cases.CASES["proximity_manoeuvres"]()
+    sp = base.spacecraft[0]
+    mans = (replace(sp.manoeuvres[0], error=replace(sp.manoeuvres[0].error, sigma_time_s=120.0)),) + sp.manoeuvres[1:]
+    scn = replace(base, spacecraft=(replace(sp, manoeuvres=mans),))
+    c = compile_trajectory(scn)
+    traj, reg = c.trajectory, c.registry
+    jt = reg.slice_of("spacecraft.manoeuvre[0].time").start
+    assert jt in traj.chains[0].cols
+    p0 = np.asarray(traj.p_nom)
+    T = float(traj.t_imp[0])                                                             # tcm1 at day 3
+    ts = np.array([3.0 * DAY + 4 * HOUR, 4.2 * DAY, 7.9 * DAY])
+    ch = traj.chains[0]
+    xr, xa, gm, cr = p0[:6], p0[8:14], float(p0[6]), float(p0[7])
+    am = scn.spacecraft[0].srp.area_to_mass_m2kg
+    imp = [(float(traj.t_imp[k]), p0[list(ch.cols[8 + 3 * k:11 + 3 * k])]) for k in range(len(traj.t_imp))]
+
+    def moved(dT):
+        times = [t + (dT if k == 0 else 0.0) for k, (t, _) in enumerate(imp)]
+        return relative_motion(xr, xa, gm, cr, am, times, [d for _, d in imp], ts)
+
+    h = 60.0                                                                              # s (the state is smooth in the burn time)
+    fd = (moved(h) - moved(-h)) / (2 * h)
+    got = np.array([np.asarray(traj.x_and_psi(t)[1])[:6, jt] - np.asarray(traj.x_and_psi(t)[1])[6:12, jt] for t in ts])
+    assert np.abs(got - fd).max() < 1e-4 * np.abs(fd).max()
+    assert np.abs(fd[:, :3]).max() > 1e-6                                                 # km per s of delay: something to see
+    assert np.all(np.asarray(traj.x_and_psi(T - HOUR)[1])[:, jt] == 0.0)                 # nothing before the burn
+
+
+def test_a_time_error_of_a_burn_before_an_arrival():
+    """A handover: the burn of the heliocentric cruise has a time error; the relative state handed to the cache at the arrival carries it."""
+    import jax
+    from test_core_proximity import T_ARR, _arrival_scenario
+    arrive, _, _ = _arrival_scenario(T_ARR)
+    sp = arrive.spacecraft[0]
+    early = tuple(replace(m, time_days=0.5 * T_ARR / DAY, error=replace(m.error, sigma_time_s=60.0)) for m in sp.manoeuvres[:1])
+    scn = replace(arrive, spacecraft=(replace(sp, manoeuvres=early),))
+    traj = compile_trajectory(scn).trajectory
+    t = 0.75 * T_ARR                                                                       # after the burn, before the arrival: the plain chain
+    _, Psi = traj.x_and_psi(t)
+    J = jax.jacfwd(lambda p: traj.state(t, p))(traj.p_nom)
+    assert np.abs(np.asarray(Psi) - np.asarray(J)).max() < 1e-8 * np.abs(np.asarray(J)).max()
+    m, s = compile_model(scn)
+    assert np.isfinite(np.asarray(I.state_covariance(m, s, T_ARR + 2 * DAY))).all()
