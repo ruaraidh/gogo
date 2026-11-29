@@ -4,7 +4,7 @@ version = "0.0.1"
 description = "Fast, differentiable covariance analysis for deep-space orbit determination knowledge"
 requires-python = ">=3.10"
 dependencies = ["numpy", "scipy", "jax", "dbep @ git+https://github.com/ruaraidh/dbep.git@2790a9b5fe4ab2a8849dea2d8060245060ee98e7",   # dbep 0.9.0 (DBE-P/0.9); not on PyPI
-                "didi @ git+https://github.com/ruaraidh/didi.git@0e2a56b02988b90285cc2ecf5625a254a7d5861f"]   # didi with BodyAdapter (step G2); PENDING: didi#8 and #9
+                "didi @ git+https://github.com/ruaraidh/didi.git@728dc09792cb0eee7a9ff49ba9d75a21494a34c1"]   # didi main: BodyAdapter (step G2), data shipped as package data
 
 [project.optional-dependencies]
 test = ["pytest", "mpmath"]
