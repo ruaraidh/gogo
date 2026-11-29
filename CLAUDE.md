@@ -25,7 +25,7 @@ and 12, before changing `gogo/core`. The spec is not in this repository: if no c
   is removed until its replacement passes the independent checks (finite differences, invariance, oracle integrations with the same forces) and the benchmark is no slower than
   stated in the migration plan. Where the maths is unchanged (the analytic back-ends, steps G0, G1, the frames work) the golden tests hold at the existing family tolerances.
   The legacy numerical path is not wrapped as a back-end: proximity operations move to didi directly.
-* Orientation-dependent observations (landmarks, lidar) use the back-end's `orientation()` capability; gogo does not carry its own orientation model.
+* Orientation-dependent observations (landmarks, lidar) use the scenario environment's `BODY:<B>` axes (DBE-P 0.9: `env.pose`, `dbep.transform`); gogo does not carry its own orientation model.
 
 ## Checks before you finish a migration step
 
