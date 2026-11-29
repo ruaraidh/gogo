@@ -1,7 +1,7 @@
 """The trajectory as a chain of segments joined by boundary rules.
 
 A body's trajectory is an ordered list of arcs. Inside an arc the motion is a *segment* (cruise, Kepler, Kepler with secular J2; later
-the hyperbola of a flyby). A body can also be a cached numeric arc relative to another body (proximity operations), alone or handed over
+the hyperbola of a flyby). A body can also be a cached arc relative to another body (proximity operations), alone or handed over
 from a plain chain at an arrival epoch. Between two arcs a *boundary rule* maps the end state
 of one to the start state of the next: here an *impulse* (a velocity change that is itself a parameter); later a *patch* (change of
 central body at a fixed epoch) and a frame change.
@@ -26,7 +26,7 @@ import jax
 import jax.numpy as jnp
 from jax import tree_util
 
-from . import backend, numeric
+from . import arc_cache, backend
 from .dynamics import kepler_j2_propagate, kepler_propagate
 
 
@@ -106,7 +106,7 @@ class Chain:
     A plain chain: `segment` is the motion between impulses, `i0` the position of the epoch state in the parameter vector, `impulses` a
     tuple of (j0, k) in time order: the velocity change sits at j0 .. j0 + 2 of the parameter vector and happens at time `Trajectory.t_imp[k]`.
 
-    A **relative chain** (proximity operations) has a cached numeric arc: `cache` is its index in `Trajectory.caches`, `base` the index of
+    A **relative chain** (proximity operations) has a cached arc: `cache` is its index in `Trajectory.caches`, `base` the index of
     the body it moves relative to (a plain chain) and `cols` the positions in the parameter vector of the parameters the cache was integrated
     for, in the order of its columns (epoch state, dynamic parameters, impulses). The state is that of the base body plus the relative state
     of the cache; `segment`, `i0` and `impulses` are not used.
@@ -152,7 +152,7 @@ class Chain:
 
 @tree_util.register_pytree_node_class
 class Trajectory:
-    """All bodies: nominal parameters, prior factor, impulse times, one `Chain` per body and the cached numeric arcs.
+    """All bodies: nominal parameters, prior factor, impulse times, one `Chain` per body and the cached arcs.
 
     A pytree: the arrays are the leaves, the chains are static. It can be passed through `jit` and `vmap`."""
 
@@ -161,7 +161,7 @@ class Trajectory:
         self.t_epoch = float(t_epoch)                     # TDB s past J2000 of t = 0 (the scenario start): the back-ends' time scale
         self.t_imp = jnp.asarray(t_imp, float).reshape(-1)
         self.chains = tuple(chains)
-        self.caches = tuple(caches)                       # cached numeric arcs (`core.numeric.Trajectory`), arrays
+        self.caches = tuple(caches)                       # cached arcs (`core.arc_cache.Trajectory`, built by the registered DBE-P builder), arrays
         n = self.p_nom.shape[0]
         for ch in self.chains:
             if ch.relative:
@@ -258,7 +258,7 @@ class Trajectory:
         for b, ch in enumerate(self.chains):
             if not ch.relative:
                 continue
-            xr, Psr = numeric.interpolate(self.caches[ch.cache], t)
+            xr, Psr = arc_cache.interpolate(self.caches[ch.cache], t)
             cols = jnp.asarray(ch.cols, jnp.int32)
             zero = jnp.zeros_like(Ps[ch.base])
             if ch.handover:                                          # the cache starts from the state handed over at the arrival
@@ -308,7 +308,7 @@ class Trajectory:
             if not ch.relative:
                 continue
             cache, cols = self.caches[ch.cache], jnp.asarray(ch.cols, jnp.int32)
-            xr, Psr = numeric.interpolate(cache, t)
+            xr, Psr = arc_cache.interpolate(cache, t)
             if ch.handover:
                 ta = self.t_imp[ch.arrive]
                 rel0 = lambda q: self._plain_state(ch, ta, q) - self._plain_state(self.chains[ch.base], ta, q)

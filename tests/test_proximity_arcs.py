@@ -1,5 +1,5 @@
-"""Sequences of arcs joined by impulsive manoeuvres on the numerical backend and in the proximity model: the cache against an independent
-DOP853 integration (state and the sensitivities to the manoeuvre sizes), the design of a chain of arcs through waypoints, the parameter layout of the
+"""Sequences of arcs joined by impulsive manoeuvres in the proximity model: didi's cache (`gogo.backends.didi_proximity`) against an independent
+DOP853 integration of the same forces (`tests/didi_oracle.py`: state and the sensitivities to the manoeuvre sizes), the design of a chain of arcs through waypoints, the parameter layout of the
 proximity model with manoeuvres, and the rectangle sequence of a flyby scenario."""
 import numpy as np
 import jax.numpy as jnp
@@ -9,7 +9,9 @@ from scipy.integrate import solve_ivp
 
 from gogo import proximity as X
 from core_api import E, param_rotation
-from gogo.core import numeric as N
+from gogo.core import arc_cache as N
+from gogo.backends.didi_proximity import build_cache
+from didi_oracle import relative_motion
 from gogo.proximity import AsteroidSettings
 from gogo.settings import StationSettings, TrackingSettings, ManoeuvreSettings, ExecutionError
 from states import proximity_pair, prox_scenario, a_station, a_tracking_preset, an_accel_noise
@@ -18,57 +20,47 @@ DAY = 86400.0
 GM = 4e-9
 
 
-def central(t, y):
-    r = y[:3]
-    return np.concatenate([y[3:], -GM * r / np.linalg.norm(r) ** 3])
-
-
-def reference(x0, man_t, man_dv, ts):
-    """Independent integration with the velocity changes applied at their times (DOP853, tight tolerances)."""
-    out, y, t0 = [], np.array(x0, float), 0.0
-    bounds = list(man_t) + [ts[-1]]
-    ts = np.asarray(ts)
-    for j, tb in enumerate(bounds):
-        sel = ts[(ts >= t0) & ((ts < tb) | (j == len(bounds) - 1))]
-        s = solve_ivp(central, (t0, tb), y, method="DOP853", rtol=1e-13, atol=1e-16, t_eval=sel if len(sel) and sel[-1] == tb else np.append(sel, tb))
-        out.append(s.y.T[:len(sel)])
-        y, t0 = s.y[:, -1].copy(), tb                                   # the state at tb (the last t_eval point)
-        if j < len(man_t):
-            y[3:] += man_dv[j]
-    return np.concatenate(out)
-
-
 X0 = np.array([5.0, -8.0, 3.0, 2e-5, 6e-5, -1e-5])
 MT = np.array([2.0 * DAY, 4.0 * DAY])
 MDV = np.array([[1e-5, -2e-5, 0.5e-5], [-3e-5, 1e-5, 2e-5]])
-FORCE = N.CENTRAL
+T_EPOCH = 946728069.184                       # 2030-01-01 TDB s past J2000 (the forces do not depend on it)
+
+
+def body():
+    return X.body_state(X.asteroid_view(*proximity_pair(AST)))    # the small body relative to the Sun (ecliptic: the forces do not depend on the axes)
+
+
+def reference(x0, man_t, man_dv, ts):
+    """Independent integration of didi's forces (the body's gravity, the Sun's tide; no pressure: the area is zero) with the velocity changes at
+    their times (scipy DOP853, tight tolerances)."""
+    return relative_motion(x0, body(), GM, 0.0, 0.0, man_t, man_dv, ts)
 
 
 def test_arcs_state_and_manoeuvre_columns_match_an_independent_integration():
     h = N.grid_step(np.diff([0.0, *MT, 6 * DAY]), 800.0)
-    tr = N.propagate_arcs(FORCE, X0, [GM], MT, MDV, 6 * DAY, h)
+    tr = build_cache(X0, body(), GM, 0.0, 0.0, MT, MDV, 6 * DAY, h, T_EPOCH)
     ts = np.array([0.5, 1.9999, 2.0, 2.5, 3.9, 4.0, 5.2, 6.0]) * DAY
     ref = reference(X0, MT, MDV, ts)
     got = np.array([np.asarray(N.interpolate(tr, t)[0]) for t in ts])
-    assert np.abs(got[:, :3] - ref[:, :3]).max() < 1e-6                    # km on 10 km, 6 days, 5 manoeuvre events of cm/s
+    assert np.abs(got[:, :3] - ref[:, :3]).max() < 1e-6                    # km on 10 km, 6 days, two manoeuvres of cm/s
     assert np.abs(got[:, 3:] - ref[:, 3:]).max() < 1e-12
-    # sensitivities to the manoeuvre sizes against central differences of the independent integration
+    # sensitivities to the manoeuvre sizes against central differences of the independent integration (columns after GM and Cr)
     eps = 1e-8
     for j in range(2):
         for ax in range(3):
             dp, dm = MDV.copy(), MDV.copy()
             dp[j, ax] += eps; dm[j, ax] -= eps
             fd = (reference(X0, MT, dp, ts) - reference(X0, MT, dm, ts)) / (2 * eps)
-            col = 6 + 1 + 3 * j + ax
+            col = 8 + 3 * j + ax
             an = np.array([np.asarray(N.interpolate(tr, t)[1])[:, col] for t in ts])
             assert np.abs(an - fd).max() < 2e-4 * max(1.0, np.abs(fd).max()), (j, ax)
     # a manoeuvre does not act before its time
-    assert np.all(np.asarray(N.interpolate(tr, 1.0 * DAY)[1])[:, 7:] == 0.0)
+    assert np.all(np.asarray(N.interpolate(tr, 1.0 * DAY)[1])[:, 8:14] == 0.0)
 
 
 def test_arcs_need_manoeuvres_on_the_grid_and_grid_step_finds_one():
     with pytest.raises(ValueError):
-        N.propagate_arcs(FORCE, X0, [GM], MT, MDV, 6 * DAY, 777.0)
+        build_cache(X0, body(), GM, 0.0, 0.0, MT, MDV, 6 * DAY, 777.0, T_EPOCH)
     h = N.grid_step([3 * DAY, 4 * DAY, 2 * DAY], 700.0)
     assert h <= 700.0 and all(abs(x / h - round(x / h)) < 1e-9 for x in (3 * DAY, 4 * DAY, 2 * DAY))
 
@@ -81,7 +73,7 @@ def test_design_sequence_hits_the_waypoints_and_matches_an_independent_integrati
     W = np.array([x[0] * E_[0] + x[1] * E_[1] + x[2] * E_[2] for x in ([1.0, -8.0, -6.0], [1.0, 8.0, -6.0], [1.0, 8.0, 6.0])])
     d = X.design_sequence(*proximity_pair(AST), W, [2, 3], continuation=(0.0, 0.5, 1.0))
     ts = np.array([0.0, 2 * DAY, 5 * DAY])
-    ref = reference(d["x0"], d["man_t"], d["man_dv"], ts)                 # no SRP (area 0), so the model is central gravity
+    ref = reference(d["x0"], d["man_t"], d["man_dv"], ts)                 # didi's forces (no SRP: area 0), integrated independently
     assert np.abs(ref[:, :3] - W).max() < 1e-6
     assert d["man_dv"].shape == (1, 3) and np.linalg.norm(d["man_dv"]) > 1e-6
 
