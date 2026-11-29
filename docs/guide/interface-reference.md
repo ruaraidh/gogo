@@ -6,7 +6,7 @@ Generated from the signatures and docstrings by `tools/gen_interface_reference.p
 
 ### `Scenario`
 
-A study: `trajectories` ({name: Trajectory}, one per spacecraft), `stations`, `sources` (`Pass` and `Event`), from `start` (UTC epoch, ISO string or datetime) for `duration` (or until `end`). `earth`: the Earth's orbit and obliquity (default: J2000 mean).
+A study: `trajectories` ({name: Trajectory}, one per spacecraft), `stations`, `sources` (`Pass` and `Event`), from `start` (UTC epoch, ISO string or datetime) for `duration` (or until `end`). `earth`: the Earth's obliquity (J2000 mean). For a lunar orbiter, `landmarks` (`Landmark`, points on the Moon seen by an onboard camera) and `moon_orientation` (`MoonOrientation`, the Moon's orientation estimated).
 
 | field | default |
 |---|---|
@@ -17,6 +17,8 @@ A study: `trajectories` ({name: Trajectory}, one per spacecraft), `stations`, `s
 | `duration` | `None` |
 | `end` | `None` |
 | `earth` | `EarthSettings(obliquity_deg=23.439291111111114)` |
+| `landmarks` | `()` |
+| `moon_orientation` | `None` |
 
 ### `Station`
 
@@ -62,7 +64,7 @@ Constant velocity relative to a fixed Earth. The state is measured from `origin`
 
 ### `Kepler`
 
-Two-body motion about `central` ('sun': a heliocentric arc; 'earth': an Earth orbiter, with `j2=True` for the secular drift of the node, the perigee and the mean anomaly). The state is measured from `origin` ('earth' | 'sun'; default: `central`).
+Two-body motion about `central` ('sun': a heliocentric arc; 'earth': an Earth orbiter, with `j2=True` for the secular drift of the node, the perigee and the mean anomaly; 'moon': a lunar orbiter, tracked from the Earth, the Moon's motion from the scenario environment). The state is measured from `origin` ('earth' | 'sun' | 'moon'; default: `central`).
 
 | field | default |
 |---|---|
@@ -204,7 +206,7 @@ Measurements over windows: the passes of a ground `station` (`observable` 'doppl
 
 ### `Event`
 
-Discrete measurements (delta-DOR sessions, optical images): `observable` ('delta_dor', 'angles', ...) by the `stations` of the measurement (two for delta-DOR; none for an onboard measurement) of `body` (default: the only trajectory), with 1-sigma `sigma` per component in observable units (delta-DOR: seconds; angles: radians). When: explicit `times`, or a series `first`, `first + every`, ...; with `transit_offset` the event of day k is that long after the k-th transit of `stations[0]`. `visibility_mask_deg`: every station must see the body above it.
+Discrete measurements (delta-DOR sessions, optical images): `observable` ('delta_dor', 'angles', ...) by the `stations` of the measurement (two for delta-DOR; none for an onboard measurement) of `body` (default: the only trajectory), with 1-sigma `sigma` per component in observable units (delta-DOR: seconds; angles: radians). When: explicit `times`, or a series `first`, `first + every`, ...; with `transit_offset` the event of day k is that long after the k-th transit of `stations[0]`. `visibility_mask_deg`: every station must see the body above it. Observable 'landmark' (lunar orbiters): the direction from the spacecraft to `landmark` (the name of one of `Scenario.landmarks`), `stations=()`; an observation is kept when the spacecraft is `visibility_mask_deg` (default 30) above its horizon.
 
 | field | default |
 |---|---|
@@ -219,6 +221,7 @@ Discrete measurements (delta-DOR sessions, optical images): `observable` ('delta
 | `transit_offset` | `None` |
 | `visibility_mask_deg` | `None` |
 | `latency` | `Latency(delay=0 s, mode='streaming')` |
+| `landmark` | `None` |
 
 ### `Latency`
 

@@ -65,6 +65,8 @@ class CruiseModel:
 
 MU_SUN = 1.32712440018e11   # km^3/s^2
 MU_EARTH = 398600.4418      # km^3/s^2
+MU_MOON = 4902.800118        # km^3/s^2 (DE440)
+R_MOON = 1737.4               # km (IAU mean radius)
 R_EARTH = 6378.137          # km
 J2_EARTH = 1.08262668e-3    # Earth's zonal harmonic J2 (EGM2008), dimensionless, for the reference radius R_EARTH
 AU = 1.495978707e8          # km
@@ -515,6 +517,7 @@ OBSERVABLE_INFO = {
     "delta_dor": (1, 2, dh_delta_dor),
     "angles": (2, 1, dh_angles),
     "target_angles": (2, 0, dh_target_angles),
+    "landmark": (2, 0, None),            # lunar orbiters: the core engine only
 }
 
 

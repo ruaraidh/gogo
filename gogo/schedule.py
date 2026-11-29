@@ -136,8 +136,48 @@ def numbered_windows(scn: Scenario, trk: TrackingSettings):
     if key not in _WINDOWS:
         if len(_WINDOWS) > 256:
             _WINDOWS.clear()
-        _WINDOWS[key] = tuple(_numbered_windows(scn, trk))
+        _WINDOWS[key] = tuple(_occultation_split(scn, trk, _numbered_windows(scn, trk)))
     return list(_WINDOWS[key])
+
+
+OCCULTATION_STEP_S = 60.0          # s: the sampling of the line of sight when a window is cut where the Moon hides the spacecraft
+
+
+def line_of_sight_clearance(model, station: int, t) -> np.ndarray:
+    """(n,) how far [km] the straight line from the station to the spacecraft passes above the Moon's surface (negative: the Moon is in
+    the way), for a lunar orbiter (the model frame is Moon-centred). The closest point of the segment to the Moon's centre, so a spacecraft
+    on the near side is always clear."""
+    t = np.atleast_1d(np.asarray(t, float))
+    r, _ = model.spacecraft(t, model.p_nom)
+    rs, _ = model.observer(station, t)
+    d = r - rs
+    s = np.clip(-np.einsum("ij,ij->i", rs, d) / np.einsum("ij,ij->i", d, d), 0.0, 1.0)
+    return np.linalg.norm(rs + s[:, None] * d, axis=1) - ref.R_MOON
+
+
+def _occultation_split(scn: Scenario, trk: TrackingSettings, windows):
+    """A lunar orbiter is hidden by the Moon for part of every orbit: every window is cut into the arcs where the station sees it (edges found to
+    1e-3 s), each keeping the pass number. The per-pass bias then applies to each visible arc. Other dynamics: the windows unchanged."""
+    if scn.spacecraft[trk.body_index if len(scn.spacecraft) > 1 else 0].dynamics != "lunar" or not windows:
+        return windows
+    model = build_model(scn)
+    f = lambda t: float(line_of_sight_clearance(model, trk.station_index, t)[0])
+    out = []
+    for number, a, b in windows:
+        ts = np.append(np.arange(a, b, OCCULTATION_STEP_S), b)
+        vis = line_of_sight_clearance(model, trk.station_index, ts) > 0.0
+        start = a if vis[0] else None
+        for i in range(1, len(ts)):
+            if vis[i] and not vis[i - 1]:
+                start = brentq(f, ts[i - 1], ts[i], xtol=1e-3)
+            elif vis[i - 1] and not vis[i]:
+                end = brentq(f, ts[i - 1], ts[i], xtol=1e-3)
+                if end > start:
+                    out.append((number, start, end))
+                start = None
+        if start is not None and b > start:
+            out.append((number, start, b))
+    return out
 
 
 def _numbered_windows(scn: Scenario, trk: TrackingSettings):

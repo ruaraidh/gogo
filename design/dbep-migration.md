@@ -235,3 +235,23 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   (`tests/test_proximity_noise.py`): noise columns and the time-error column against central differences of a scipy DOP853 integration of
   didi's forces (2e-4 and 1e-4), the RTN prior against that integration's relative orbit (1e-6), the handover against `jax.jacfwd` (1e-8).
   The settings and compile refusals are removed; golden results unchanged (no golden case has noise or a time error in proximity).
+- **G5a (2026-11-29): lunar orbiters.** `Kepler(central="moon")` (dynamics 'lunar'): two-body motion about the Moon (GM of DE440), the state
+  Moon-centred in ICRF axes, a new origin 'moon' (selenocentric frames; conversions through the Moon's geocentric state, `frames.convert_state`).
+  Tracked from the Earth: the geometry's Earth and stations relative to the Moon from the scenario environment (`Geometry` kind 'lunar'), the
+  nominal model and the scheduler likewise. A ground pass is cut where the Moon hides the spacecraft (`schedule._occultation_split`: the line of
+  sight sampled every 60 s, edges to 1e-3 s; each visible arc keeps the pass number, so its per-pass bias applies to the arc). The reference
+  solver refuses lunar orbiters. Checks (`tests/test_lunar.py`): the orbit against a scipy integration over 37 revolutions (1e-6 km), stations and
+  Earth against the environment composed by hand, the range against that geometry, frame conversions, the occultation cuts against an
+  independently built line of sight. Not modelled yet: the Earth's and the Sun's pull and the Moon's gravity field (didi, with a cache as for
+  proximity operations).
+
+- **G5b (2026-11-29): landmarks on the Moon.** `Landmark(name, lat_deg, lon_deg, radius_km, sigma_km)` (a point fixed in BODY:MOON of the
+  scenario environment, didi's IAU Moon) and events with `observable="landmark"`: the direction from the spacecraft to the landmark in inertial
+  axes (the camera's pointing known). The landmark's offset (3 per landmark, prior `sigma_km`) and the Moon's orientation offsets
+  (`MoonOrientation`: orient:MOON:W0, ra0, dec0, priors in degrees) are parameters; the sensitivity row gains dh/drt drt/dp (`Geometry.
+  landmark_position`, differentiable in p through the environment's orientation parameters; `observables.target_jacobian`). Events at the times
+  asked for, kept when the spacecraft is above the landmark's horizon by `visibility_mask_deg` (default 30). Decided with the user: inertial
+  direction, landmark and orientation estimated, times given with an elevation mask. Checks (`tests/test_landmarks.py`): the observation and its
+  sensitivities to the landmark and the orientation against central differences of an independent computation with didi's IAU rotation matrix
+  (1e-6); the elevation filter; what is seen is learned, what is not stays at its prior. Not modelled: illumination, the camera's attitude and
+  calibration.

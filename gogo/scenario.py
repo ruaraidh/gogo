@@ -84,6 +84,8 @@ def build_passes(scn: Scenario):
 def event_times(scn: Scenario, ev: EventSettings) -> np.ndarray:
     """Epochs [s] of one EventSettings entry, inside (0, duration]."""
     ev = replace(scn, events=(ev,)).events[0]          # resolves the station names of an entry that is not in the scenario
+    if ev.observable == "landmark":
+        return _landmark_times(scn, ev)
     model = _nominal_model(scn) if (ev.visibility_mask_deg is not None or scn.spacecraft[0].dynamics in ("kepler", "proximity")) else None
     if ev.times_days:
         t = np.asarray(ev.times_days, float) * DAY
@@ -108,6 +110,40 @@ def event_times(scn: Scenario, ev: EventSettings) -> np.ndarray:
     return np.sort(t[(t > 0) & (t <= scn.t_end)])
 
 
+LANDMARK_MASK_DEG = 30.0
+
+
+def landmark_elevation_deg(scn: Scenario, k: int, t) -> np.ndarray:
+    """(n,) elevation [deg] of the nominal spacecraft above the horizon of landmark `k` (a sphere about the Moon's centre: the local vertical
+    is the landmark's direction), at the times `t` [s]."""
+    from .ephemeris import moon_point
+    from .epoch import seconds_past_j2000
+    lmk = scn.landmarks[k]
+    t = np.atleast_1d(np.asarray(t, float))
+    pos = moon_point(np.radians(lmk.lat_deg), np.radians(lmk.lon_deg), lmk.radius_km, seconds_past_j2000(scn.start_epoch), t)
+    r, _ = _nominal_model(scn).spacecraft(t)
+    d = r - pos
+    up = pos / np.linalg.norm(pos, axis=1, keepdims=True)
+    return np.degrees(np.arcsin(np.einsum("ij,ij->i", d, up) / np.linalg.norm(d, axis=1)))
+
+
+def _landmark_times(scn: Scenario, ev: EventSettings) -> np.ndarray:
+    """Epochs [s] of the observations of a landmark: the times asked for (`times_days`, or the series `first_day` + k `every_days`) at which the
+    spacecraft is above the landmark's horizon by at least `visibility_mask_deg` (default 30 deg); the others are dropped."""
+    if ev.times_days:
+        t = np.asarray(ev.times_days, float) * DAY
+    elif ev.every_days:
+        days = ev.first_day + ev.every_days * np.arange(int(scn.duration_days / ev.every_days) + 1)
+        t = days[days <= scn.duration_days] * DAY
+    else:
+        t = np.zeros(0)
+    t = t[(t > 0) & (t <= scn.t_end)]
+    if len(t) == 0:
+        return t
+    mask = LANDMARK_MASK_DEG if ev.visibility_mask_deg is None else ev.visibility_mask_deg
+    return np.sort(t[landmark_elevation_deg(scn, ev.landmark_index, t) >= mask])
+
+
 def build_events(scn: Scenario):
     """Reference-solver events (`reference.Event`), time-sorted."""
     out = []
@@ -115,7 +151,8 @@ def build_events(scn: Scenario):
         nst = ref.OBSERVABLE_INFO[ev.observable][1]
         if len(ev.station_indices) != nst:
             raise ValueError(f"{ev.observable!r} needs {nst} station(s), got {tuple(ev.stations or ())}")
-        out += [ref.Event(ev.observable, tuple(ev.station_indices), float(t), ev.sigma, ev.body_index, ev.latency_s) for t in event_times(scn, ev)]
+        slots = (ev.landmark_index,) if ev.observable == "landmark" else tuple(ev.station_indices)    # a landmark takes the station slot
+        out += [ref.Event(ev.observable, slots, float(t), ev.sigma, ev.body_index, ev.latency_s) for t in event_times(scn, ev)]
     return sorted(out, key=lambda e: e.t)
 
 
@@ -260,7 +297,7 @@ def knowledge(scn: Scenario, t: float, engine: str = "core"):
 def model_mu(scn: Scenario):
     """Gravitational parameter of the dynamics (None for the cruise model)."""
     dyn = scn.spacecraft[0].dynamics
-    return None if dyn == "cruise" else (ref.MU_SUN if dyn in ("kepler", "proximity") else ref.MU_EARTH)
+    return None if dyn == "cruise" else (ref.MU_SUN if dyn in ("kepler", "proximity") else ref.MU_MOON if dyn == "lunar" else ref.MU_EARTH)
 
 
 def state_covariance(scn: Scenario, t: float, body: str | None = None, relative_to: str | None = None):
@@ -345,6 +382,13 @@ def describe(scn: Scenario) -> str:
             od, wd, Md = ref.secular_j2_rates(m.p_nom[:3], m.p_nom[3:], m.mu, m.j2, m.req)
             lines.append(f"Dynamics     + secular J2 (J2 = {m.j2:.5g}): node {np.degrees(od) * DAY:+.4f} deg/d, perigee {np.degrees(wd) * DAY:+.4f} deg/d, "
                          f"anomalistic period {2 * np.pi / Md / HOUR:.3f} h")
+    elif sc_.dynamics == "lunar":
+        x = initial_state(scn, origin="moon")
+        a, e, n, _ = ref.kepler_elements(x[:3], x[3:], ref.MU_MOON)
+        h = np.cross(x[:3], x[3:])
+        inc = np.degrees(np.arccos(h[2] / np.linalg.norm(h)))
+        lines.append(f"Spacecraft   lunar orbit, periapsis {a * (1 - e) - ref.R_MOON:.1f} / apoapsis {a * (1 + e) - ref.R_MOON:.1f} km altitude, "
+                     f"inclination {inc:g} deg (Earth's equator), period {2 * np.pi / n / HOUR:.2f} h, e = {e:.3f}; two-body about the Moon")
     elif scn.proximity:
         from . import proximity
         a = proximity.asteroid_view(scn.small_body, sc_)

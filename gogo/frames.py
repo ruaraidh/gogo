@@ -16,17 +16,17 @@ from dataclasses import dataclass
 
 import numpy as np
 
-ORIGINS = ("earth", "sun")
+ORIGINS = ("earth", "sun", "moon")
 AXES = ("equatorial", "ecliptic")
 OBLIQUITY_J2000_DEG = 84381.448 / 3600.0      # mean obliquity of the ecliptic at J2000 [deg] (IAU, 84381.448"): the value that defines
                                               # ECLIPJ2000 in DBE-P (dbep.OBLIQUITY_J2000), so gogo and its back-ends use one rotation
 
-_ORIGIN_ADJ = {"earth": "geocentric", "sun": "heliocentric"}
+_ORIGIN_ADJ = {"earth": "geocentric", "sun": "heliocentric", "moon": "selenocentric"}
 
 
 @dataclass(frozen=True)
 class Frame:
-    """An inertial frame: `origin` ('earth' | 'sun') and `axes` ('equatorial' | 'ecliptic'). `name` is e.g. 'geocentric_equatorial'."""
+    """An inertial frame: `origin` ('earth' | 'sun' | 'moon') and `axes` ('equatorial' | 'ecliptic'). `name` is e.g. 'geocentric_equatorial'."""
     origin: str
     axes: str
 
@@ -73,6 +73,13 @@ DEFINITIONS = {
     "geocentric_ecliptic": dict(
         origin="Earth centre", axes=_EC,
         use="The ecliptic axes with the origin at the Earth: the Earth's motion about the Sun is described in the heliocentric version."),
+    "selenocentric_equatorial": dict(
+        origin="Moon centre", axes=_EQ,
+        use=("The model frame of lunar orbiters (`Kepler(central='moon')`): the equatorial axes with the origin at the Moon's centre (the Moon's "
+             "position from the scenario environment, DE440).")),
+    "selenocentric_ecliptic": dict(
+        origin="Moon centre", axes=_EC,
+        use="The ecliptic axes with the origin at the Moon's centre."),
 }
 
 OTHER_FRAMES = {
@@ -106,7 +113,7 @@ OTHER_FRAMES = {
 
 
 def all_frames() -> list:
-    """The four inertial frames, as `Frame` objects."""
+    """The inertial frames, as `Frame` objects."""
     return [Frame(o, a) for o in ORIGINS for a in AXES]
 
 
@@ -152,18 +159,26 @@ def convert_covariance(P, src_axes: str, dst_axes: str, obliquity_rad: float = n
     return R @ P @ R.T
 
 
-def convert_state(x, src: Frame, dst: Frame, earth_state_ecliptic=None,
-                  obliquity_rad: float = np.radians(OBLIQUITY_J2000_DEG)) -> np.ndarray:
-    """State (6,) [km, km/s] from frame `src` to frame `dst`. Changing the origin needs the Earth's heliocentric state at that instant,
-    `earth_state_ecliptic` (6,) in heliocentric ecliptic axes (the frames are inertial, so velocities simply add)."""
+def convert_state(x, src: Frame, dst: Frame, earth_state_ecliptic=None, obliquity_rad: float = np.radians(OBLIQUITY_J2000_DEG),
+                  moon_state_ecliptic=None) -> np.ndarray:
+    """State (6,) [km, km/s] from frame `src` to frame `dst`. Changing the origin needs the states of the origins at that instant, in ecliptic
+    axes: `earth_state_ecliptic` (6,) the Earth relative to the Sun (between the Sun and the Earth or the Moon), `moon_state_ecliptic` (6,) the
+    Moon relative to the Earth (between the Moon and the Earth or the Sun). The frames are inertial, so velocities simply add."""
     x = np.asarray(x, float)
     xe = np.concatenate([convert_vector(x[:3], src.axes, "ecliptic", obliquity_rad), convert_vector(x[3:], src.axes, "ecliptic", obliquity_rad)])
     if src.origin != dst.origin:
-        if earth_state_ecliptic is None:
-            raise ValueError(f"changing the origin from {src.origin!r} to {dst.origin!r} needs the Earth's heliocentric state "
-                             "(`earth_state_ecliptic`)")
-        sign = 1.0 if (src.origin, dst.origin) == ("earth", "sun") else -1.0      # earth -> sun adds the Earth's state, sun -> earth subtracts
-        xe = xe + sign * np.asarray(earth_state_ecliptic, float)
+        def offset(origin):                                  # the origin relative to the Earth (the Sun's only when the Sun is involved)
+            if origin == "earth":
+                return np.zeros(6)
+            if origin == "moon":
+                if moon_state_ecliptic is None:
+                    raise ValueError(f"changing the origin from {src.origin!r} to {dst.origin!r} needs the Moon's geocentric state (`moon_state_ecliptic`)")
+                return np.asarray(moon_state_ecliptic, float)
+            if earth_state_ecliptic is None:
+                raise ValueError(f"changing the origin from {src.origin!r} to {dst.origin!r} needs the Earth's heliocentric state "
+                                 "(`earth_state_ecliptic`)")
+            return -np.asarray(earth_state_ecliptic, float)
+        xe = xe + offset(src.origin) - offset(dst.origin)
     return np.concatenate([convert_vector(xe[:3], "ecliptic", dst.axes, obliquity_rad), convert_vector(xe[3:], "ecliptic", dst.axes, obliquity_rad)])
 
 

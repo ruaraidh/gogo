@@ -45,13 +45,14 @@ class Nominal:
         self.body = body
         dyn = scn.spacecraft[0].dynamics
         self.heliocentric = scn.flyby is not None or dyn in ("kepler", "proximity")
+        self._centre = "SUN" if self.heliocentric else "MOON" if dyn == "lunar" else None      # the origin of the model frame, when not the Earth
         self.stations = [station_body_fixed(np.radians(s.lat_deg), np.radians(s.lon_deg), s.radius_km) for s in scn.stations]
         # the schedule code reads heliocentric states in ecliptic axes; the model is ICRF, so they are rotated once (`_out`)
         self._to_ecl = reported_rotation(scn)
         # the Earth's orbit and rotation from the scenario's environment: the instance the engine's geometry uses (DBE-P 0.9, section 8.7)
         self._t0 = seconds_past_j2000(scn.start_epoch)
         self._env = backend.environment()
-        self.earth = _EarthView(self) if self.heliocentric else None
+        self.earth = _EarthView(self) if self._centre else None
         self.p_nom = self._state(np.zeros(1))[0]
         ch = self.traj.chains[body]
         seg = ch.arc_segments()[0] if not ch.relative else None
@@ -72,11 +73,11 @@ class Nominal:
         return self._out(self._icrf(t))
 
     def _earth_icrf(self, t):
-        """(n, 6) heliocentric ICRF state of the Earth (zeros for an Earth-centred scenario)."""
+        """(n, 6) ICRF state of the Earth relative to the model frame's origin (the Sun, the Moon; zeros for an Earth-centred scenario)."""
         t = np.atleast_1d(np.asarray(t, float))
-        if not self.heliocentric:
+        if self._centre is None:
             return np.zeros((len(t), 6))
-        return np.asarray(_poses(self._env, dbep.Frame("EARTH"), dbep.Frame("SUN"), jnp.asarray(self._t0 + t)))
+        return np.asarray(_poses(self._env, dbep.Frame("EARTH"), dbep.Frame(self._centre), jnp.asarray(self._t0 + t)))
 
     # --- the interface of a reference model ---------------------------------------------------------------------------
     def spacecraft(self, t, p=None):

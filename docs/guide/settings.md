@@ -39,6 +39,8 @@ The whole study: the spacecraft, the ground stations, what is measured (tracking
 | <a id="scenario-flyby"></a>`flyby` | [`FlybySettings`](#flybysettings) | `None` | [`FlybySettings`](#flybysettings): patched-conic flyby (dynamics 'kepler'). |
 | <a id="scenario-small-body"></a>`small_body` | [`SmallBodySettings`](#smallbodysettings) | `None` | [`SmallBodySettings`](#smallbodysettings): the centre of a proximity scenario (all spacecraft then have dynamics 'proximity'; one is supported). |
 | <a id="scenario-chain"></a>`chain` | object | `None` | Internal, set by the interface (`gogo.spec`): the patches of a trajectory that changes its central body (heliocentric arcs and planetocentric hyperbolas); None for every other scenario. |
+| <a id="scenario-landmarks"></a>`landmarks` | tuple | `()` | Tuple of [`LandmarkSettings`](#landmarksettings): points on the Moon seen by an onboard camera (lunar orbiters only). |
+| <a id="scenario-moon-orientation"></a>`moon_orientation` | MoonOrientationSettings or None | `None` | [`MoonOrientationSettings`](#moonorientationsettings): the Moon's orientation estimated (lunar orbiters with landmarks); None: known. |
 
 ## SpacecraftSettings
 
@@ -153,7 +155,8 @@ Discrete measurements at points in time (delta-DOR, optical images): not passes.
 | <a id="eventsettings-every-days"></a>`every_days` | float or None | `None` | Spacing of the regular series [days]. |
 | <a id="eventsettings-transit-offset-hours"></a>`transit_offset_hours` | float or None | `None` | The event of day k is this many hours after the k-th meridian transit of the first station. |
 | <a id="eventsettings-latency-s"></a>`latency_s` | float | `0` | Delay [s] between the event and its availability. Evaluated by the engine; the reference solver (`engine='reference'`) refuses it. |
-| <a id="eventsettings-visibility-mask-deg"></a>`visibility_mask_deg` | float or None | `None` | All stations must see the spacecraft above this elevation [deg]: a series moves to the time of best common elevation and is dropped on days without. |
+| <a id="eventsettings-visibility-mask-deg"></a>`visibility_mask_deg` | float or None | `None` | All stations must see the spacecraft above this elevation [deg]: a series moves to the time of best common elevation and is dropped on days without. For observable 'landmark': the minimum elevation of the spacecraft above the landmark's horizon (default 30). |
+| <a id="eventsettings-landmark"></a>`landmark` | str or None | `None` | Observable 'landmark': NAME of the landmark seen by the onboard camera ([`Scenario.landmarks`](#scenario)); `stations=()`. |
 
 ## ManoeuvreSettings
 
@@ -231,4 +234,26 @@ Cannonball solar radiation pressure on a proximity spacecraft: reflectivity Cr w
 | <a id="srpsettings-cr"></a>`cr` | float | required | Required. Solar-pressure scale factor Cr (cannonball), estimated unless `cr_sigma` is 0. |
 | <a id="srpsettings-cr-sigma"></a>`cr_sigma` | float | required | Required. Prior 1-sigma of Cr; 0 holds it. |
 | <a id="srpsettings-area-to-mass-m2kg"></a>`area_to_mass_m2kg` | float | required | Required. Area-to-mass ratio of the spacecraft [m^2/kg]. |
+
+## LandmarkSettings
+
+A landmark on the Moon: a point fixed in the Moon's body-fixed axes, seen by an onboard camera (events with observable 'landmark'); its position may be estimated. Belongs to [`Scenario.landmarks`](#scenario).
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| <a id="landmarksettings-name"></a>`name` | str | required | Name of the landmark, unique in the scenario: events refer to it. |
+| <a id="landmarksettings-lat-deg"></a>`lat_deg` | float | required | Latitude [deg] in the Moon's body-fixed axes (BODY:MOON, the IAU mean-Earth frame). |
+| <a id="landmarksettings-lon-deg"></a>`lon_deg` | float | required | East longitude [deg] in the Moon's body-fixed axes. |
+| <a id="landmarksettings-radius-km"></a>`radius_km` | float | `1737.4` | Distance from the Moon's centre [km]. |
+| <a id="landmarksettings-sigma-km"></a>`sigma_km` | float | `0` | 1-sigma per body-fixed axis of the landmark's position [km], estimated; 0: known. |
+
+## MoonOrientationSettings
+
+The Moon's orientation estimated from landmark data: the 1-sigma of the rotation phase and of the pole direction about their nominal values. [`Scenario.moon_orientation`](#scenario).
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| <a id="moonorientationsettings-w0-sigma-deg"></a>`w0_sigma_deg` | float | `0` | 1-sigma [deg] of the constant term of the Moon's prime meridian (its rotation phase, orient:MOON:W0); 0: known. |
+| <a id="moonorientationsettings-ra0-sigma-deg"></a>`ra0_sigma_deg` | float | `0` | 1-sigma [deg] of the constant term of the right ascension of the Moon's pole (orient:MOON:ra0); 0: known. |
+| <a id="moonorientationsettings-dec0-sigma-deg"></a>`dec0_sigma_deg` | float | `0` | 1-sigma [deg] of the constant term of the declination of the Moon's pole (orient:MOON:dec0); 0: known. |
 

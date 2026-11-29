@@ -15,6 +15,10 @@ CLASS_DOCS = {
     "LinkSettings": "Measurements between two bodies (range, range rate, bearing): windows of a given length at a given period.",
     "ExecutionError": "How well a manoeuvre is executed: an isotropic error per axis plus a gain error along the burn. Used by `ManoeuvreSettings.error` and the design helpers.",
     "ManoeuvreSettings": "An impulsive velocity change of a body whose execution error is estimated. Belongs to `SpacecraftSettings.manoeuvres`.",
+    "LandmarkSettings": ("A landmark on the Moon: a point fixed in the Moon's body-fixed axes, seen by an onboard camera (events with observable "
+                         "'landmark'); its position may be estimated. Belongs to `Scenario.landmarks`."),
+    "MoonOrientationSettings": ("The Moon's orientation estimated from landmark data: the 1-sigma of the rotation phase and of the pole direction "
+                                "about their nominal values. `Scenario.moon_orientation`."),
     "AccelerationNoiseSettings": ("Unmodelled acceleration (solar pressure, outgassing, thruster leakage) as independent piecewise-constant "
                                   "values, estimated. Belongs to `SpacecraftSettings.accel_noise`."),
     "EventSettings": "Discrete measurements at points in time (delta-DOR, optical images): not passes. One entry makes a series of them.",
@@ -128,7 +132,8 @@ FIELD_DOCS = {
         "first_day": "First day of a regular series.",
         "every_days": "Spacing of the regular series [days].",
         "transit_offset_hours": "The event of day k is this many hours after the k-th meridian transit of the first station.",
-        "visibility_mask_deg": "All stations must see the spacecraft above this elevation [deg]: a series moves to the time of best common elevation and is dropped on days without.",
+        "visibility_mask_deg": "All stations must see the spacecraft above this elevation [deg]: a series moves to the time of best common elevation and is dropped on days without. For observable 'landmark': the minimum elevation of the spacecraft above the landmark's horizon (default 30).",
+        "landmark": "Observable 'landmark': NAME of the landmark seen by the onboard camera (`Scenario.landmarks`); `stations=()`.",
         "sigma": "Required. 1-sigma of every component in observable units (delta-DOR: seconds; angles: radians).",
         "latency_s": "Delay [s] between the event and its availability. Evaluated by the engine; the reference solver (`engine='reference'`) refuses it.",
     },
@@ -175,5 +180,19 @@ FIELD_DOCS = {
         "flyby": "`FlybySettings`: patched-conic flyby (dynamics 'kepler').",
         "small_body": "`SmallBodySettings`: the centre of a proximity scenario (all spacecraft then have dynamics 'proximity'; one is supported).",
         "chain": "Internal, set by the interface (`gogo.spec`): the patches of a trajectory that changes its central body (heliocentric arcs and planetocentric hyperbolas); None for every other scenario.",
+        "landmarks": "Tuple of `LandmarkSettings`: points on the Moon seen by an onboard camera (lunar orbiters only).",
+        "moon_orientation": "`MoonOrientationSettings`: the Moon's orientation estimated (lunar orbiters with landmarks); None: known.",
+    },
+    "LandmarkSettings": {
+        "name": "Name of the landmark, unique in the scenario: events refer to it.",
+        "lat_deg": "Latitude [deg] in the Moon's body-fixed axes (BODY:MOON, the IAU mean-Earth frame).",
+        "lon_deg": "East longitude [deg] in the Moon's body-fixed axes.",
+        "radius_km": "Distance from the Moon's centre [km].",
+        "sigma_km": "1-sigma per body-fixed axis of the landmark's position [km], estimated; 0: known.",
+    },
+    "MoonOrientationSettings": {
+        "w0_sigma_deg": "1-sigma [deg] of the constant term of the Moon's prime meridian (its rotation phase, orient:MOON:W0); 0: known.",
+        "ra0_sigma_deg": "1-sigma [deg] of the constant term of the right ascension of the Moon's pole (orient:MOON:ra0); 0: known.",
+        "dec0_sigma_deg": "1-sigma [deg] of the constant term of the declination of the Moon's pole (orient:MOON:dec0); 0: known.",
     },
 }

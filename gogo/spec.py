@@ -25,6 +25,8 @@ from .units import DAY, HOUR, Duration, as_duration, check_time, days, hours, re
 SmallBody = S.SmallBodySettings        # the centre of a proximity trajectory
 Srp = S.SrpSettings                    # cannonball solar radiation pressure of a proximity trajectory
 Earth = S.EarthSettings
+Landmark = S.LandmarkSettings                 # a point on the Moon seen by an onboard camera (G5): name, lat_deg, lon_deg, radius_km, sigma_km
+MoonOrientation = S.MoonOrientationSettings   # the Moon's orientation estimated: w0_sigma_deg, ra0_sigma_deg, dec0_sigma_deg
 
 STATION_OBSERVABLES = ("doppler", "range")
 LINK_OBSERVABLES = ("range", "range_rate", "angle")
@@ -117,15 +119,16 @@ class Cruise(_Dynamics):
 @dataclass(frozen=True, kw_only=True)
 class Kepler(_Dynamics):
     """Two-body motion about `central` ('sun': a heliocentric arc; 'earth': an Earth orbiter, with `j2=True` for the secular drift of the
-    node, the perigee and the mean anomaly). The state is measured from `origin` ('earth' | 'sun'; default: `central`)."""
+    node, the perigee and the mean anomaly; 'moon': a lunar orbiter, tracked from the Earth, the Moon's motion from the scenario environment).
+    The state is measured from `origin` ('earth' | 'sun' | 'moon'; default: `central`)."""
     central: str
     origin: str | None = None
     j2: bool = False
 
     def __post_init__(self):
         _Dynamics.__post_init__(self)
-        if self.central not in ("sun", "earth"):
-            raise ValueError(f"unknown central body {self.central!r}; available: 'sun', 'earth'")
+        if self.central not in ("sun", "earth", "moon"):
+            raise ValueError(f"unknown central body {self.central!r}; available: 'sun', 'earth', 'moon'")
         if self.j2 and self.central != "earth":
             raise ValueError("`j2` is an option of an Earth orbiter (central='earth')")
 
@@ -469,7 +472,8 @@ class Event:
     measurement (two for delta-DOR; none for an onboard measurement) of `body` (default: the only trajectory), with 1-sigma `sigma` per component
     in observable units (delta-DOR: seconds; angles: radians). When: explicit `times`, or a series `first`, `first + every`, ...; with
     `transit_offset` the event of day k is that long after the k-th transit of `stations[0]`. `visibility_mask_deg`: every station must
-    see the body above it."""
+    see the body above it. Observable 'landmark' (lunar orbiters): the direction from the spacecraft to `landmark` (the name of one of
+    `Scenario.landmarks`), `stations=()`; an observation is kept when the spacecraft is `visibility_mask_deg` (default 30) above its horizon."""
     name: str
     observable: str
     stations: tuple
@@ -481,6 +485,7 @@ class Event:
     transit_offset: Duration | None = None
     visibility_mask_deg: float | None = None
     latency: Latency = Latency()
+    landmark: str | None = None
 
     def __post_init__(self):
         for t in self.times:
@@ -535,7 +540,7 @@ def _lower_trajectory(name: str, traj: Trajectory, start: str, t_end: float):
     if isinstance(dyn, Cruise):
         kw.update(dynamics="cruise", origin=dyn.origin)
     elif isinstance(dyn, Kepler):
-        kw.update(dynamics="kepler" if dyn.central == "sun" else "geo", origin=dyn.origin or dyn.central, j2=dyn.j2)
+        kw.update(dynamics={"sun": "kepler", "earth": "geo", "moon": "lunar"}[dyn.central], origin=dyn.origin or dyn.central, j2=dyn.j2)
     else:
         kw.update(dynamics="proximity", origin=dyn.small_body.name, srp=dyn.srp, step_s=None if dyn.step is None else dyn.step.s, step_factor=dyn.step_factor)
         small = dyn.small_body
@@ -599,13 +604,14 @@ def _lower_event(e: Event, body: str, start: str):
         times_days=tuple(resolve_time(t, start, f"event {e.name!r}: time") / DAY for t in e.times),
         first_day=None if e.first is None else e.first.days, every_days=None if e.every is None else e.every.days,
         transit_offset_hours=None if e.transit_offset is None else e.transit_offset.hours, latency_s=e.latency.delay.s,
-        visibility_mask_deg=e.visibility_mask_deg)
+        visibility_mask_deg=e.visibility_mask_deg, landmark=e.landmark)
 
 
 @dataclass(frozen=True, kw_only=True)
 class Scenario:
     """A study: `trajectories` ({name: Trajectory}, one per spacecraft), `stations`, `sources` (`Pass` and `Event`), from `start` (UTC epoch,
-    ISO string or datetime) for `duration` (or until `end`). `earth`: the Earth's orbit and obliquity (default: J2000 mean).
+    ISO string or datetime) for `duration` (or until `end`). `earth`: the Earth's obliquity (J2000 mean). For a lunar orbiter, `landmarks`
+    (`Landmark`, points on the Moon seen by an onboard camera) and `moon_orientation` (`MoonOrientation`, the Moon's orientation estimated).
 
     The scenario is immutable: `dataclasses.replace(scn, ...)` and the methods `drop` and `degrade` make modified copies. Everything is named:
     a source refers to its station and body by name, and the studies refer to a source by its name."""
@@ -616,6 +622,8 @@ class Scenario:
     duration: Duration | None = None
     end: object = None
     earth: S.EarthSettings = field(default_factory=S.EarthSettings)
+    landmarks: tuple = ()
+    moon_orientation: S.MoonOrientationSettings | None = None
 
     def __post_init__(self):
         tr = dict(self.trajectories)
@@ -690,7 +698,8 @@ class Scenario:
             tracking=tuple(_lower_pass(s, self._body_of(s), self.start, self.duration.s) for s in self.sources if isinstance(s, Pass) and s.station is not None),
             links=tuple(_lower_pass(s, None, self.start, self.duration.s) for s in self.sources if isinstance(s, Pass) and s.between is not None),
             events=tuple(_lower_event(s, self._body_of(s), self.start) for s in self.sources if isinstance(s, Event)),
-            flyby=fly, small_body=small, chain=chain, earth=self.earth, start_epoch=self.start, duration_days=self.duration.days)
+            flyby=fly, small_body=small, chain=chain, earth=self.earth, start_epoch=self.start, duration_days=self.duration.days,
+            landmarks=tuple(self.landmarks), moon_orientation=self.moon_orientation)
 
     def lowered(self) -> S.Scenario:
         """The scenario as the settings of `gogo.settings` (what the engine reads)."""
@@ -858,6 +867,8 @@ def _dynamics_from(sp: S.SpacecraftSettings, scn: S.Scenario):
         return Kepler(central="sun", origin=sp.origin, axes=sp.axes, **state)
     if sp.dynamics == "geo":
         return Kepler(central="earth", origin=sp.origin, axes=sp.axes, j2=sp.j2, **state)
+    if sp.dynamics == "lunar":
+        return Kepler(central="moon", origin=sp.origin, axes=sp.axes, **state)
     return Proximity(small_body=scn.small_body, srp=sp.srp, axes=sp.axes, step=None if sp.step_s is None else seconds(sp.step_s),
                       step_factor=sp.step_factor, **state)
 
@@ -920,7 +931,7 @@ def _event_from(e: S.EventSettings, name: str) -> Event:
     return Event(name=name, observable=e.observable, stations=tuple(e.stations), body=e.body, sigma=e.sigma, times=tuple(days(t) for t in e.times_days),
                  first=None if e.first_day is None else days(e.first_day), every=None if e.every_days is None else days(e.every_days),
                  transit_offset=None if e.transit_offset_hours is None else hours(e.transit_offset_hours),
-                 visibility_mask_deg=e.visibility_mask_deg, latency=Latency(seconds(e.latency_s)))
+                 visibility_mask_deg=e.visibility_mask_deg, latency=Latency(seconds(e.latency_s)), landmark=e.landmark)
 
 
 def from_legacy(scn: S.Scenario) -> Scenario:
@@ -931,4 +942,5 @@ def from_legacy(scn: S.Scenario) -> Scenario:
                + tuple(_event_from(e, f"event{k + 1}") for k, e in enumerate(scn.events)))
     return Scenario(trajectories={sp.name: _trajectory_from(sp, scn) for sp in scn.spacecraft},
                     stations=tuple(Station(s.name, s.lat_deg, s.lon_deg, s.radius_km) for s in scn.stations), sources=sources,
-                    start=scn.start_epoch, duration=days(scn.duration_days), earth=scn.earth)
+                    start=scn.start_epoch, duration=days(scn.duration_days), earth=scn.earth, landmarks=scn.landmarks,
+                    moon_orientation=scn.moon_orientation)
