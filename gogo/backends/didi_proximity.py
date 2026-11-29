@@ -5,7 +5,8 @@ didi's DBE-P back-end `BodyAdapter` (gogo has no integrator of its own since ste
     arc_cache.interpolate(cache, t)          # the relative state and its sensitivities, as gogo's chain reads them
 
 The cache has the layout of `core.arc_cache.Trajectory` (arcs between impulses, quintic Hermite nodes), so the chain reads it as before; its
-sensitivity columns are [relative state at the start (6), GM, Cr, the impulses (3 each), the small body's state at the start (6)]. The last
+sensitivity columns are [relative state at the start (6), GM, Cr, the impulses (3 each), the impulses' time errors (one each, when asked),
+the small body's state at the start (6)]. The last
 six are new: with didi's forces the relative motion depends on the small body's state (the Sun's tide and the Sun's direction for the radiation
 pressure), which gogo's integrator ignored.
 
@@ -57,23 +58,28 @@ def _adapter(name: str, step_s: float):
 _MEMO: dict = {}
 
 
-def proximity_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, t_start: float = 0.0, name: str = "smallbody"):
+def proximity_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, t_start: float = 0.0, name: str = "smallbody",
+                    time_errors=()):
     """`build_cache`, remembered for the same inputs (a scenario is compiled several times: nominal geometry, model, studies; the cache does not
     depend on the tracking, so they share one)."""
     key = tuple(np.asarray(x, float).tobytes() for x in (xr, xa, man_t, man_dv)) + tuple(float(x) for x in (gm, cr, area_to_mass, t_end, h, t_epoch,
-                                                                                                          t_start)) + (name,)
+                                                                                                          t_start)) + (name, tuple(time_errors))
     if key not in _MEMO:
         if len(_MEMO) > 32:
             _MEMO.clear()
-        _MEMO[key] = build_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, t_start, name)
+        _MEMO[key] = build_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, t_start, name, time_errors)
     return _MEMO[key]
 
 
-def build_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, t_start: float = 0.0, name: str = "smallbody"):
+def build_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, t_start: float = 0.0, name: str = "smallbody",
+                time_errors=()):
     """The cached relative arc (`core.arc_cache.Trajectory`, with arcs) from didi. `xr` (6) the spacecraft relative to the small body and `xa`
     (6) the small body relative to the Sun at `t_start` [s after the scenario start], ICRF; `gm` [km^3/s^2], `cr`, `area_to_mass` [m^2/kg];
     impulses `man_dv` (M, 3) [km/s] at `man_t` (M,) [s]; grid step `h` [s] (the impulse times and `t_end` lie on the grid, `core.arc_cache.grid_step`);
-    `t_epoch` the scenario start [TDB s past J2000]."""
+    `t_epoch` the scenario start [TDB s past J2000]. `time_errors`: the indices (into `man_t`, increasing) of the impulses whose execution time is a
+    parameter: one more column each, after the impulses and before the small body's state, composed by DBE-P section 12, rule 7 at the fixed
+    epochs of the nodes (J["dt"] of the arc that ends at the impulse; J["t"] - J["dt"] of the first step after it, at its end and at every node
+    inside it; the later steps start at fixed epochs)."""
     man_t = np.asarray(man_t, float).reshape(-1)
     man_dv = np.asarray(man_dv, float).reshape(-1, 3)
     b = np.concatenate([[t_start], man_t, [t_end]])
@@ -81,13 +87,14 @@ def build_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, 
     if np.any(n < 1) or np.any(np.abs(np.diff(b) - n * h) > 1e-6 * h):
         raise ValueError("impulse times and the end of the arc must be multiples of the step h (see core.arc_cache.grid_step)")
     M = len(man_t)
-    m = 6 + 2 + 3 * M + 6
+    tcol = {int(i): 8 + 3 * M + r for r, i in enumerate(time_errors)}       # impulse index -> its time column
+    m = 6 + 2 + 3 * M + len(tcol) + 6
     sub = max(1, int(np.ceil(float(h) / H_MAX)))
     ad = _adapter(name.lower(), float(h) / sub)
     B = ad.describe().state[0].centre                                        # the DBE-P name of the small body
     s_cr = float(area_to_mass) * 1e-6                                        # d cr_a_m / d Cr
     p = {f"gm:{B}": float(gm), "cr_a_m": float(cr) * s_cr}
-    i_gm, i_cr, i_dv, i_body = 6, 7, 8, 8 + 3 * M
+    i_gm, i_cr, i_dv, i_body = 6, 7, 8, 8 + 3 * M + len(tcol)
     delta = min(DELTA, float(h) / 8.0)
     z = np.concatenate([np.asarray(xr, float), np.asarray(xa, float)])
     G = np.zeros((12, m))                                                    # d z / d [rel0, GM, Cr, dv..., body0], chained along the arcs
@@ -104,12 +111,16 @@ def build_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, 
             dv = man_dv[j - 1] if (j > 0 and k0 == 0) else np.zeros(3)      # an impulse acts at the start of its arc
             res = ad.step(jnp.asarray(z), {"dv": jnp.asarray(dv)}, t_epoch + t0, L * float(h), p)
 
-            def chained(Jz, Jp, Ju, G=G, with_dv=(j > 0 and k0 == 0)):
+            c_start = tcol.get(j - 1) if (j > 0 and k0 == 0) else None     # the time column of the impulse that starts this step
+
+            def chained(Jz, Jp, Ju, Jt, Jdt, G=G, with_dv=(j > 0 and k0 == 0)):
                 out = np.asarray(Jz) @ G
                 out[:, i_gm] += np.asarray(Jp[f"gm:{B}"])
                 out[:, i_cr] += np.asarray(Jp["cr_a_m"]) * s_cr
                 if with_dv:
                     out[:, i_dv + 3 * (j - 1):i_dv + 3 * j] += np.asarray(Ju)
+                if c_start is not None:                                      # rule 7: this step's start moves with the impulse
+                    out[:, c_start] += np.asarray(Jt) - np.asarray(Jdt)
                 return out
 
             last = k0 + L == n[j]                                            # this step ends the arc: its end node gets a backward stencil
@@ -123,11 +134,15 @@ def build_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, 
             Gd[:, :, i_cr] += np.asarray(Jd["p"]["cr_a_m"])[:, :6] * s_cr
             if j > 0 and k0 == 0:
                 Gd[:, :, i_dv + 3 * (j - 1):i_dv + 3 * j] += np.asarray(Jd["u"]["dv"])[:, :6]
+            if c_start is not None:                                          # rule 7 at the fixed epoch of every node of the step
+                Gd[:, :, c_start] += (np.asarray(Jd["t"]) - np.asarray(Jd["dt"]))[:, :6]
             rows = np.concatenate([Zd[:, :6], Gd.reshape(len(tv), -1)], axis=1).reshape(5, len(ks), W)
             Ys[j, ks] = rows[0]
             dYs[j, ks] = np.tensordot(_D1, rows, axes=1) * (sign / delta)[:, None]
             d2Ys[j, ks] = np.tensordot(_D2, rows, axes=1) / delta ** 2
-            G = chained(res.J["z"], res.J["p"], res.J["u"]["dv"])
+            G = chained(res.J["z"], res.J["p"], res.J["u"]["dv"], res.J["t"], res.J["dt"])
+            if last and j in tcol:                                           # rule 7: the end of this arc moves with the next impulse
+                G[:, tcol[j]] += np.asarray(res.J["dt"])
             z = np.asarray(res.z)
             k0 += L
         Ys[j, n[j] + 1:], dYs[j, n[j] + 1:], d2Ys[j, n[j] + 1:] = Ys[j, n[j]], dYs[j, n[j]], d2Ys[j, n[j]]     # padding, never read

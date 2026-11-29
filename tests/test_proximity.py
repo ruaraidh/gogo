@@ -191,8 +191,7 @@ def test_shared_bias_and_evolution_run(full):
 def test_errors_say_what_to_change():
     s = scenario()
     sp = s.spacecraft[0]
-    with pytest.raises(ValueError, match="random accelerations"):
-        W(s, accel_noise=(an_accel_noise(),))
+    assert W(s, accel_noise=(an_accel_noise(),)).spacecraft[0].accel_noise           # random accelerations are accepted (G4: inside didi's arc)
     with pytest.raises(ValueError, match="more than one spacecraft.*not supported yet"):
         replace(s, spacecraft=(sp, replace(sp, name="second")))
     with pytest.raises(ValueError, match="needs the small body"):

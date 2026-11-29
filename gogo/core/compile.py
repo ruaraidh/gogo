@@ -118,7 +118,8 @@ def _symmetric_root(K):
 def _rtn_noise(reg: Registry, t_imp, chains, caches, t_epoch: float) -> None:
     """Random accelerations given in RTN axes (`AccelerationNoiseSettings.axes = 'rtn'`): their parameters stay velocity changes in ICRF, the
     model's axes, and their prior factor is rotated, interval by interval, from the RTN axes of the body's NOMINAL state at the middle of the
-    interval (the state relative to the centre of its chain: the Earth or the Sun). For interval j with A_j the rows (R, T, N) and S_j = diag(sigma)
+    interval (the state relative to the centre of its chain: the Earth or the Sun; for proximity operations the state relative to the small body,
+    and for a handover the heliocentric state before the arrival). For interval j with A_j the rows (R, T, N) and S_j = diag(sigma)
     the 1-sigmas of the velocity change, the factor is blockdiag(A_j^T S_j) [x kron(root(K), I3) for a correlated process], so the covariance of
     intervals i, j is A_i^T S K_ij S A_j: per RTN axis as given. The noise has zero nominal value, so the nominal trajectory does not depend on it."""
     rtn = [p for p in reg if getattr(p, "rtn", None) is not None]
@@ -129,8 +130,12 @@ def _rtn_noise(reg: Registry, t_imp, chains, caches, t_epoch: float) -> None:
     for p in rtn:
         body, times, sig, root = p.rtn
         D = np.zeros((3 * len(times), 3 * len(times)))
+        ch = chains[body]
         for j, t in enumerate(times):
-            x = np.asarray(traj.state(float(t), traj.p_nom))[6 * body:6 * body + 6]
+            xs = np.asarray(traj.state(float(t), traj.p_nom))
+            x = xs[6 * body:6 * body + 6]
+            if ch.relative and not (ch.handover and t < float(t_imp[ch.arrive])):            # about the small body
+                x = x - xs[6 * ch.base:6 * ch.base + 6]
             D[3 * j:3 * j + 3, 3 * j:3 * j + 3] = np.asarray(rtn_axes(x)).T @ np.diag(sig)
         p.factor = D if root is None else D @ np.kron(root, np.eye(3))
 
@@ -196,10 +201,6 @@ def _proximity(scn: Scenario, reg: Registry):
     The windows and the visibility of the ground tracking come from the nominal motion of this chain (`gogo.core.nominal`)."""
     import jax.numpy as jnp
     from .. import proximity as prox
-    if scn.accel_noise:
-        raise NotImplementedError("random accelerations are not modelled in proximity operations (the relative arc has no impulse grid for them)")
-    if any(m.error.sigma_time_s for m in scn.manoeuvres):
-        raise NotImplementedError("manoeuvre time errors (`time_error`, `sigma_time_s`) are not modelled in proximity operations yet (the impulses are inside the cached arc)")
     sp, sb = scn.spacecraft[0], scn.small_body
     ast_ecl = prox.asteroid_view(sb, sp)                                       # the proximity description is in ecliptic axes
     R = _icrf_from_ecliptic(scn)
@@ -220,9 +221,11 @@ def _proximity(scn: Scenario, reg: Registry):
     dv = np.array([p_nom[j0:j0 + 3] for j0, _ in imp]).reshape(-1, 3)
     h = ast.step_s if ast.step_s else A.nominal_step(xr[:3], xr[3:], ast.gm_km3s2, ast.step_factor)
     h = A.grid_step(np.diff(np.concatenate([[0.0], mt, [scn.t_end]])), h)                      # the impulses on the grid
+    eps = dict(chains[0].epochs)                                                                # impulses whose time is a parameter
+    te = tuple(r for r, (_, k) in enumerate(imp) if k in eps)
     cache = _proximity_builder()(xr, xa, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h, seconds_past_j2000(scn.start_epoch),
-                                 name=sb.name)                                                 # the relative motion depends on the body's state too
-    cols = (tuple(range(8)) + tuple(j for j0, _ in imp for j in range(j0, j0 + 3))
+                                 name=sb.name, time_errors=te)                                 # the relative motion depends on the body's state too
+    cols = (tuple(range(8)) + tuple(j for j0, _ in imp for j in range(j0, j0 + 3)) + tuple(eps[imp[r][1]] for r in te)
             + tuple(range(s_ast.start, s_ast.start + 6)))
     return [Chain(None, s_rel.start, base=1, cache=0, cols=cols), chains[1]], t_imp, (cache,)
 
@@ -242,10 +245,6 @@ def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float
     from .. import proximity as prox
     if scn.small_body is None:
         raise ValueError("a handover needs a proximity scenario (`small_body=`)")
-    if scn.accel_noise:
-        raise NotImplementedError("random accelerations are not modelled in proximity operations")
-    if any(m.error.sigma_time_s for m in scn.manoeuvres):
-        raise NotImplementedError("manoeuvre time errors (`time_error`, `sigma_time_s`) are not modelled in proximity operations yet (the impulses are inside the cached arc)")
     sp, sb = scn.spacecraft[0], scn.small_body
     ast_ecl = prox.asteroid_view(sb, sp)
     R = _icrf_from_ecliptic(scn)
@@ -269,6 +268,10 @@ def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float
         raise ValueError("a manoeuvre at the very epoch of the arrival is ambiguous: put it a little before (cruise) or after (proximity)")
     pre = tuple((j0, k + 1) for (j0, k), t in zip(imp, times) if t < arrival_s)           # impulses of the heliocentric part; t_imp[0] is the arrival
     post = [(j0, t) for (j0, _), t in zip(imp, times) if t > arrival_s]                    # impulses inside the proximity arc
+    eps = dict(chains[0].epochs)                                                           # impulses whose time is a parameter (DBE-P rule 7)
+    pre_epochs = tuple((k + 1, eps[k]) for (_, k), t in zip(imp, times) if t < arrival_s and k in eps)
+    post_k = [k for (_, k), t in zip(imp, times) if t > arrival_s]
+    te = tuple(r for r, k in enumerate(post_k) if k in eps)
     mt = np.array([t for _, t in post])
     dv = np.array([reg.p_nom[j0:j0 + 3] for j0, _ in post]).reshape(-1, 3)
     # nominal state at the arrival: the heliocentric arc through the manoeuvres before it, minus the body
@@ -281,10 +284,11 @@ def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float
     xr0 = np.asarray(seg.propagate(x, arrival_s - tp)) - xa_arr                                        # relative state at the arrival
     h0 = ast.step_s if ast.step_s else A.nominal_step(xr0[:3], xr0[3:], ast.gm_km3s2, ast.step_factor)
     h = A.grid_step(np.diff(np.concatenate([[arrival_s], mt, [scn.t_end]])), h0)
-    cols = (s_dyn.start, s_dyn.start + 1) + tuple(j for j0, _ in post for j in range(j0, j0 + 3))
+    cols = (s_dyn.start, s_dyn.start + 1) + tuple(j for j0, _ in post for j in range(j0, j0 + 3)) + tuple(eps[post_k[r]] for r in te)
     cache = _proximity_builder()(xr0, xa_arr, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h,   # its last 6 columns are
-                                 seconds_past_j2000(scn.start_epoch), t_start=arrival_s, name=sb.name)            # the body's state at the arrival
-    return ([Chain(seg, s_h.start, impulses=pre, base=1, cache=0, cols=cols, arrive=0, base_cols=True), chains[1]],
+                                 seconds_past_j2000(scn.start_epoch), t_start=arrival_s, name=sb.name,            # the body's state at the arrival
+                                 time_errors=te)
+    return ([Chain(seg, s_h.start, impulses=pre, base=1, cache=0, cols=cols, arrive=0, base_cols=True, epochs=pre_epochs), chains[1]],
             np.concatenate([[arrival_s], np.asarray(t_all, float)]), (cache,))
 
 

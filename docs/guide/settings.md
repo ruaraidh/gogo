@@ -174,7 +174,7 @@ How well a manoeuvre is executed: an isotropic error per axis plus a gain error 
 |---|---|---|---|
 | <a id="executionerror-sigma-kms"></a>`sigma_kms` | float | required | Execution error per axis [km/s] (1e-5 km/s = 1 cm/s). |
 | <a id="executionerror-sigma-gain"></a>`sigma_gain` | float | required | Gain error: fraction of \|dv\| along the burn direction (0.0: none). |
-| <a id="executionerror-sigma-time-s"></a>`sigma_time_s` | float | `0` | 1-sigma of the execution time [s]: the burn happens early or late, and the change of the state after it is estimated (DBE-P section 12, rule 7). 0: at its time. Evaluated by the engine; the reference solver and proximity operations refuse it. |
+| <a id="executionerror-sigma-time-s"></a>`sigma_time_s` | float | `0` | 1-sigma of the execution time [s]: the burn happens early or late, and the change of the state after it is estimated (DBE-P section 12, rule 7). 0: at its time. Evaluated by the engine (in proximity operations too: the impulse is inside didi's cached arc); the reference solver refuses it. |
 
 ## AccelerationNoiseSettings
 

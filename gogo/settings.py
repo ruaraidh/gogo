@@ -491,8 +491,6 @@ class Scenario:
                 raise ValueError("an arrival at a small body is for one heliocentric Kepler spacecraft with a `small_body`, without a flyby")
             if b.srp is None:
                 raise ValueError(f"spacecraft {b.name!r} needs `srp=SrpSettings(cr=, cr_sigma=, area_to_mass_m2kg=)` (it arrives at a small body)")
-            if b.accel_noise:
-                raise ValueError("random accelerations cannot be combined with an arrival at a small body yet")
         elif prox or self.small_body is not None:
             if self.small_body is None:
                 raise ValueError("dynamics='proximity' needs the small body it is relative to: `small_body=SmallBodySettings(...)`")
@@ -508,8 +506,6 @@ class Scenario:
                                  f"on spacecraft {b.name!r} (got {b.origin!r})")
             if b.srp is None:
                 raise ValueError(f"spacecraft {b.name!r} needs `srp=SrpSettings(cr=, cr_sigma=, area_to_mass_m2kg=)` (proximity dynamics)")
-            if b.accel_noise:
-                raise ValueError("random accelerations cannot be combined with proximity dynamics yet")
         if len({b.dynamics for b in self.spacecraft}) > 1:
             raise ValueError("all spacecraft of a scenario need the same dynamics, got " + ", ".join(f"{b.name!r}: {b.dynamics!r}" for b in self.spacecraft))
         if self.flyby is not None and len(self.spacecraft) != 1:
