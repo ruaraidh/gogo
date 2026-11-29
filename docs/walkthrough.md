@@ -12,7 +12,7 @@ Read [Architecture and code map](architecture.md) first for the overall picture;
 
 ## The case
 
-The Phase 0 cruise model ([`demo_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L744-758)): a spacecraft at 0.5 AU moving at constant velocity, one station with a rotating Earth, a prior of 1000 km and 1 m/s
+The Phase 0 cruise model ([`demo_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L747-761)): a spacecraft at 0.5 AU moving at constant velocity, one station with a rotating Earth, a prior of 1000 km and 1 m/s
 per axis. One **Doppler pass** from 6 h to 10 h, 0.1 mm/s per 60 s sample (`sigma = 1e-7` km/s, `dt_ref = 60` s), with a per-pass bias of prior sigma 1 mm/s
 (`sigma_bias = 1e-6`). The information rate is
 
@@ -20,7 +20,7 @@ per axis. One **Doppler pass** from 6 h to 10 h, 0.1 mm/s per 60 s sample (`sigm
 w=\frac{1}{\sigma^2\,\Delta t_\text{ref}}=\frac{1}{(10^{-7})^2\cdot 60}=1.6667\times10^{12}\ \ \big[1/((\text{km/s})^2\,\text{s})\big].
 \]
 
-The pass is [`Pass`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L527-561)`(station=0, observable="doppler", a=6h, b=10h, sigma=1e-7, dt_ref=60, sigma_bias=1e-6)`, and in the engine the same thing is one row of [`PassTable`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L26-39)
+The pass is [`Pass`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L530-564)`(station=0, observable="doppler", a=6h, b=10h, sigma=1e-7, dt_ref=60, sigma_bias=1e-6)`, and in the engine the same thing is one row of [`PassTable`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L26-39)
 with `w`, `sb2 = sigma_bias**2` and no profile.
 
 ## Step 1: prior-normalised parameters
@@ -30,7 +30,7 @@ p=p_\text{nom}+S\,q,\qquad S=\operatorname{diag}(10^3,10^3,10^3,10^{-3},10^{-3},
 \]
 
 In \(q\) the prior information is the identity, so every column of \(g\) below is "km/s of Doppler per one prior sigma of that parameter". Script:
-[`step 1`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L47). Engine: [`_prior_factor`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/model.py#L50-64) builds \(S\); `scaled` in [`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-106) applies it.
+[`step 1`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L47). Engine: [`_prior_factor`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/model.py#L50-64) builds \(S\); `scaled` in [`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-112) applies it.
 
 ## Step 2: nodes and weights
 
@@ -42,7 +42,7 @@ The integral over the pass is a Gauss-Legendre quadrature. With four nodes (`NQ 
 | \(W_i=w\,f\,\omega_i\) | 4.1743e15 | 7.8257e15 | 7.8257e15 | 4.1743e15 |
 
 and \(W=\sum W_i=2.4\times10^{16}\), which equals \(w\,(b-a)\) as it must for a constant profile \(f=1\). Script: [`step 2`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L75). Engine:
-[`pass_nodes`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L115-126), which also splits the window at the knots of a weight profile, and `_gauss_legendre`.
+[`pass_nodes`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L121-132), which also splits the window at the knots of a weight profile, and `_gauss_legendre`.
 
 ## Step 3: sensitivities at the nodes
 
@@ -60,8 +60,8 @@ Printed rows (one per node, columns are the six parameters \(x,y,z,v_x,v_y,v_z\)
 ```
 
 The rows are almost equal: over four hours the geometry hardly changes, and what does change (the diurnal signature as the station rotates) is the only thing that
-separates the sky directions. The script differentiates \(h\) by central differences, the engine by forward-mode autodiff: [`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-106), with \(\Phi\) from
-`jax.jacfwd` of [`spacecraft_state`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/proximity.py#L98-108) and \(\partial h/\partial x\) from `jax.jacfwd` of the observable ([`h_doppler`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L98-100)). Script: [`step 3`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L52).
+separates the sky directions. The script differentiates \(h\) by central differences, the engine by forward-mode autodiff: [`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-112), with \(\Phi\) from
+`jax.jacfwd` of [`spacecraft_state`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/proximity.py#L97-107) and \(\partial h/\partial x\) from `jax.jacfwd` of the observable ([`h_doppler`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L98-100)). Script: [`step 3`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L52).
 
 !!! tip "Why the script's finite-difference step is one prior sigma"
     A much smaller step (say \(10^{-6}\) in \(q\)) puts the difference of \(h\) at the level of its round-off, and the within-pass variation of \(g\) (a few \(10^{-3}\) of \(g\)) is then wrong
@@ -96,7 +96,7 @@ Here \(W\sigma_b^2=2.4\times10^{16}\cdot10^{-12}=2.4\times10^4\), so the coeffic
 | bias-reduced mean term | 1.011e6 |
 
 so after the bias the within-pass term is still about 6 % of the mean term, and it is the only one that constrains the directions the bias cannot absorb. Script:
-[`step 5`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L97). Engine: the last line of [`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L147-153); the independent route in the reference is [`_component_information`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L592-602).
+[`step 5`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L97). Engine: the last line of [`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L153-159); the independent route in the reference is [`_component_information`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L595-605).
 For a vector observable (angles, say) each component has its own bias and the same \(W\).
 
 ## Step 6: rows and QR
@@ -111,7 +111,7 @@ A=\begin{bmatrix}\sqrt{W_1}\,(g_1-\bar g)\\ \vdots\\ \sqrt{W_4}\,(g_4-\bar g)\\ 
 The prior (the identity) is stacked above it and one QR gives the triangular factor, \(\mathcal A=\begin{bmatrix}I\\A\end{bmatrix}=QR\), \(\Lambda=R^\top R\), \(P_q=R^{-1}R^{-\top}\).
 The diagonal of \(R\) is \((159.1,\ 20.06,\ 3.86,\ 128.4,\ 2.54,\ 1.15)\). \(R_{ii}^2\) is the information on parameter \(i\) if parameters \(1\dots i-1\) were known, in units of the prior
 (so at least one): it is large for the first position component (\(159^2\)) and the first velocity component (\(128^2\)) and close to one for the last velocity component, which the pass hardly touches beyond the prior. Script: [`step 6`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L104). Engine:
-[`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L147-153) (the rows), [`stacked_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L167-174) (the stack) and [`parameter_covariance`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L190-194) (QR, `solve_triangular`).
+[`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L153-159) (the rows), [`stacked_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L173-180) (the stack) and [`parameter_covariance`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L196-200) (QR, `solve_triangular`).
 
 ## Step 7: from parameters to knowledge
 
@@ -125,17 +125,17 @@ with \(J\) the Jacobian \(\partial x(t)/\partial p\) (for cruise \(x=[r_0+vt,\,v
 > \(\sigma_\text{los}=998.925\) km, \(\sigma_\text{sky}=407.034\) km, against a prior of 1000 km and \(\sqrt2\cdot1000=1414\) km.
 
 Four hours of Doppler with a free-ish bias barely constrains the line of sight (Doppler is a velocity measurement) and cuts the plane-of-sky uncertainty by a factor of about 3.5. Script:
-[`step 7`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L116). Engine: [`state_covariance_from`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L184-187), [`sigmas`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L281-288), [`knowledge_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L130-133).
+[`step 7`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L116). Engine: [`state_covariance_from`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L190-193), [`sigmas`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L287-294), [`knowledge_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L167-170).
 
 ## Checks
 
-The "truth" is 50-digit arithmetic with an explicit formulation ([`covariance_mp`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L672-713), 10 s sampling): \((\sigma_\text{los},\sigma_\text{sky})=(998.9264,\ 407.8593)\) km. Relative errors:
+The "truth" is 50-digit arithmetic with an explicit formulation ([`covariance_mp`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L675-716), 10 s sampling): \((\sigma_\text{los},\sigma_\text{sky})=(998.9264,\ 407.8593)\) km. Relative errors:
 
 | route | \(\sigma_\text{los}\) | \(\sigma_\text{sky}\) |
 |---|---|---|
 | this script, 4 nodes | 1.3e-6 | 2.0e-3 |
-| engine, 4 nodes ([`knowledge_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L130-133), `nq=4`) | 1.3e-6 | 2.0e-3 |
-| explicit bias parameter, **no Schur algebra** ([`covariance_augmented`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L646-665)) | 6e-8 | 4.6e-7 |
+| engine, 4 nodes ([`knowledge_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L167-170), `nq=4`) | 1.3e-6 | 2.0e-3 |
+| explicit bias parameter, **no Schur algebra** ([`covariance_augmented`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L649-668)) | 6e-8 | 4.6e-7 |
 
 Three things to read from it. The script and the engine agree to \(10^{-8}\) in the result and \(1.3\times10^{-11}\) in \(\Lambda_\text{pass}\): they are the same computation, one with finite differences
 and one with autodiff. The explicit-bias route, which never uses the centred formula, lands on the truth to \(10^{-7}\), which validates the Schur algebra of step 5. And the 2e-3 in \(\sigma_\text{sky}\) is not an error of
@@ -199,10 +199,10 @@ A factor close to 8 per doubling is the \(\Delta t^3\) law (it flattens towards 
 
 Everything above is one pass, one observable, one station and a cruise model. The engine does the same with, in addition:
 
-- **autodiff for \(g\)** instead of finite differences, through Kepler, flyby or numerically integrated dynamics ([`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-106));
-- **vectorisation over passes** with `vmap` ([`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L147-153)) and a per-pass profile, with the window split at the knots;
+- **autodiff for \(g\)** instead of finite differences, through Kepler, flyby or numerically integrated dynamics ([`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-112));
+- **vectorisation over passes** with `vmap` ([`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L153-159)) and a per-pass profile, with the window split at the knots;
 - **truncation at the epoch**: the nodes of a pass in progress cover \([a,\min(b,t)]\), with the bias still one per pass;
-- **compression of completed passes** to \(n\times n\) factors so that an evolution over 200 epochs costs milliseconds ([`_evolution_cov`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L232-256));
+- **compression of completed passes** to \(n\times n\) factors so that an evolution over 200 epochs costs milliseconds ([`_evolution_cov`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L238-262));
 - **events, several bodies, manoeuvres, shared biases** as extra rows or extra parameters;
 - **gradients** of everything above by `jax.grad`, and **dropouts** by scaling the compressed factors ([`_one`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/analysis.py#L120-133)).
 

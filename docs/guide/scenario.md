@@ -13,13 +13,13 @@ Stations, bodies and sources are referred to **by name**: a `Pass` has its `stat
 ## Trajectory
 
 - Elements in time order: `Arc`s with `Impulse`s (and `Patch`es) between them, or a designed `Flyby` with its impulses.
-- The motion of an arc is `Cruise`, `Kepler(central="sun" | "earth", j2=...)`, `Proximity(small_body=..., srp=...)` or `Planetocentric` ([Dynamics](../principles/dynamics.md)).
+- The motion of an arc is `Cruise`, `Kepler(central="sun" | "earth" | "moon", j2=...)`, `Proximity(small_body=..., srp=...)` or `Planetocentric` ([Dynamics](../principles/dynamics.md)).
 - The state of the first arc, exactly one of `cartesian=(x, y, z, vx, vy, vz)`, `kepler=(a, e, i, Omega, omega, M)`, `keprad=(r_perigee, r_apogee, i, Omega, omega, M)`
-  (km, km/s, degrees; radii from the centre of the origin body), with `origin` (`"earth"` | `"sun"`) and `axes` (`"equatorial"` | `"ecliptic"`);
+  (km, km/s, degrees; radii from the centre of the origin body), with `origin` (`"earth"` | `"sun"` | `"moon"`) and `axes` (`"equatorial"` | `"ecliptic"`);
   see the [frame definitions](frames.md).
 - `prior=Prior(...)`, exactly one of three forms: `position_km` with `velocity_kms` (per axis); `elements_sigma` (Kepler-element sigmas, `elements_kind`
   `"classical"` or `"equinoctial"`); or the full `covariance` (6x6, km and km/s).
-- `noise=AccelNoise(...)`: random accelerations; `j2` on a `Kepler` Earth orbit adds the secular drift of the node, the perigee and the mean anomaly ([Dynamics](../principles/dynamics.md); not for LEO).
+- `noise=AccelNoise(...)`: random accelerations (inertial, or `axes="rtn"` with one sigma or `(R, T, N)`); an `Impulse` may have a `time_error`; `j2` on a `Kepler` Earth orbit adds the secular drift of the node, the perigee and the mean anomaly ([Dynamics](../principles/dynamics.md); not for LEO).
 - A second body next to the first: `scn.with_companion(name, dr_km=..., dv_kms=...)`.
 
 ## Pass
@@ -39,6 +39,14 @@ Details: [Weights](../principles/weights.md), [Biases](../principles/biases.md),
 
 **Noise values: use a preset.** `Pass.preset("ground_earth_orbit" | "deep_space", **fields)` and `AccelNoise.preset("earth_orbit" | "deep_space", **overrides)`
 set the noise and the biases for the kind of mission, and any keyword overrides them: see [Noise presets](presets.md).
+
+## Landmarks (lunar orbiters)
+
+- `Scenario(landmarks=(Landmark(name, lat_deg=, lon_deg=, radius_km=, sigma_km=),), moon_orientation=MoonOrientation(w0_sigma_deg, ra0_sigma_deg, dec0_sigma_deg))`:
+  points fixed in the Moon's body-fixed axes and, optionally, the Moon's orientation estimated (rotation phase, pole).
+- `Event(name, observable="landmark", landmark=name, stations=(), sigma=, first=, every= | times=, visibility_mask_deg=)`: the direction from the spacecraft
+  to the landmark [rad], at the times asked for when the spacecraft is above the landmark's horizon by the mask (default 30 deg).
+- Example: [Recipes](recipes.md#a-lunar-orbiter-with-landmarks).
 
 ## Typical use
 

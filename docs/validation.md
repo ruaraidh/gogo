@@ -1,6 +1,6 @@
 # Validation and tests
 
-454 tests pass (`PYTHONPATH=.:tests pytest -q`, about 10 minutes in total). The strategy is that every fast result is
+530 tests are collected (`PYTHONPATH=.:tests pytest -q`; run one pytest process per file). The strategy is that every fast result is
 checked against an **independent** slow one.
 
 ## Three levels of reference
@@ -34,7 +34,18 @@ differences.
 | `test_core_analysis` | the redesigned core, phase 6: dropout, ranking, greedy, noise-scaling records, scenario-level studies against the legacy engine (gradients, sweeps, Monte Carlo, optimum), derivatives against finite differences, late data not part of a study, studies on a flyby with impulses |
 | `test_core_switch` | the redesigned core, phase 7: every public function defaults to the core engine, the previous engine agrees, the helpers that replaced the engine internals in the notebooks |
 | `test_golden` | regression of every engine family against recorded results (`tests/golden`); with `GOGO_ENGINE=core` the parity test of the engine redesign (see `design/implementation-plan.md`) |
-| `test_fast`, `test_kepler` | engine vs reference, Kepler arc and STM |
+| `test_engine_reference`, `test_kepler` | engine vs the reference solver (knowledge, gradients against finite differences, quadrature independence, the high-precision baseline), Kepler arc and STM |
+| `test_backends` | gogo's analytic segments as DBE-P back-ends: the dbep conformance suite on every segment, agreement with the chain's transition, the flyby arc converted to the Sun, the scenario environment is didi's one instance |
+| `test_dbep_consumer` | gogo as a DBE-P consumer: the chain steps through registered back-ends, refusals, observation Jacobians against finite differences of the pipeline |
+| `test_frames_invariance` | the same scenario in ecliptic or equatorial axes gives the same knowledge (epoch state, manoeuvres, proximity), with a check that fails when a manoeuvre is not rotated |
+| `test_core_chain`, `test_core_nominal` | an explicit chain (`Arc`, `Patch`, `Planetocentric`) against independent integrations, continuity at every patch; pass windows from the core's own nominal motion for every kind of motion |
+| `test_rtn_noise` | random accelerations in RTN axes: the rotated prior of each interval against an independent orbit, correlated noise per axis, isotropic RTN equals inertial |
+| `test_manoeuvre_time` | manoeuvre time errors (DBE-P rule 7): the time column against finite differences of an independent integration and against `jax.jacfwd`, a burn inside a flyby's planetocentric arc |
+| `test_proximity_noise` | noise and time errors in proximity operations: cache columns against an independent integration, RTN about the small body, arrivals |
+| `test_lunar` | lunar orbiters: two-body motion about the Moon, stations and the Earth in the Moon-centred frame, independent link geometry, passes cut where the Moon hides the spacecraft |
+| `test_landmarks` | landmarks on the Moon: the direction to an independently computed landmark, sensitivities to the landmark and the Moon's orientation against finite differences, the elevation mask |
+| `test_spec`, `test_studies`, `test_results` | the interface (durations, checks, lowering, every golden case round trip), studies as `Scenario` methods, named results with tables and figures, generated interface reference current |
+| `test_cache` | the persistent compilation cache helper |
 | `test_observables` | observables, events, the **extension contract** (a user observable registered from the test) |
 | `test_orbiter`, `test_rtn` | Earth orbiter, RTN |
 | `test_phase3`, `test_metrics` | dropouts, gradients, sweeps, elements, correlations |

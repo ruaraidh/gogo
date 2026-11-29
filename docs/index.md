@@ -21,8 +21,8 @@ weight and bias prior come out exactly and cheaply, and the schedule optimiser u
 |---|---|---|
 | Interface | `gogo.spec`, `gogo.units`, `gogo.results` | `Scenario`, `Trajectory`, `Pass`, ... with the studies as methods and named results |
 | Scenario | `gogo.settings` (internal), `gogo.scenario`, `gogo.schedule`, `gogo.model` | the tables the interface lowers to, visibility, pass windows, knowledge evolution |
-| Engine | `gogo.core` | JAX: sensitivities, per-pass information, square-root solve, gradients |
-| Observables | `gogo.core.observables` | plugin registry: range, Doppler, delta-DOR, angles, inter-body link observables |
+| Engine | `gogo.core` | JAX: sensitivities, per-pass information, square-root solve, gradients; the dynamics from DBE-P back-ends (`gogo.backends`: analytic arcs, didi's cached arcs, the scenario environment) |
+| Observables | `gogo.core.observables` | plugin registry: range, Doppler, delta-DOR, angles, landmarks, inter-body link observables |
 | Metrics | `gogo.metrics` | RTN, correlations, principal axes, Kepler-element covariance (input and output) |
 | Analysis | `gogo.analysis` | dropouts, Monte Carlo, schedule gradients, noise scaling, window sweeps |
 | Optimisation | `gogo.optimize` | tracking-time allocation under an hours budget |
@@ -39,8 +39,13 @@ weight and bias prior come out exactly and cheaply, and the schedule optimiser u
 
 ## Status
 
-Delivered: cruise, heliocentric Kepler and geocentric Earth-orbit dynamics; range, Doppler, delta-DOR, angles and
-inter-body observables; visibility and schedule models; dropout, gradient, sweep and optimisation tools;
-several bodies; estimated manoeuvres, random accelerations and shared biases; patched-conic flybys of Venus, Earth and Mars with B-plane knowledge, amplification, a linearity check and onboard optical angles. 195 tests pass. The Earth orbiter has an optional secular J2. Noise presets (`Pass.preset`, `AccelNoise.preset`) give ground Earth-orbit and deep-space values to start from and override.
-Not yet: proximity operations dynamics, coloured noise, light time and occultation.
+Delivered: cruise, heliocentric Kepler, geocentric Earth-orbit and lunar-orbit dynamics; proximity operations around a small body; range,
+Doppler, delta-DOR, angles, landmark and inter-body observables; visibility and schedule models (with the Moon's occultation of a lunar
+orbiter); dropout, gradient, sweep and optimisation tools; several bodies; estimated manoeuvres (with execution-time errors), random
+accelerations (inertial or RTN) and shared biases; patched-conic flybys of Venus, Earth and Mars with B-plane knowledge, amplification, a
+linearity check and onboard optical angles; landmarks on the Moon with the Moon's orientation estimated. The Earth orbiter has an optional
+secular J2. The dynamics come from back-ends through the dynamics back-end protocol (DBE-P): gogo's analytic arcs and didi, the numerical
+propagator; one scenario environment (DE440, didi's Earth and Moon orientation) gives the planets and the stations. Noise presets
+(`Pass.preset`, `AccelNoise.preset`) give ground Earth-orbit and deep-space values to start from and override.
+Not yet: coloured noise, light time, perturbed lunar dynamics, a small body's spin and landmarks.
 See [Limits and roadmap](limits.md).

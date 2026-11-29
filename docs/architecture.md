@@ -65,7 +65,7 @@ differentiable). **Outside it** the code is ordinary numpy and Python: settings,
 
 Two facts that are easy to miss:
 
-- `core/` is independent of `reference.py` **in computation**, not in **construction**: [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L404-431) calls
+- `core/` is independent of `reference.py` **in computation**, not in **construction**: [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L460-490) calls
   `build_model` (numpy, reference classes) and converts the result with [`sources_from_reference`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L100-120). The sensitivities,
   quadrature and linear algebra never touch the reference.
 - `scenario.py` re-exports everything in `settings.py` and `schedule.py`, so `gogo.scenario.X` and `gogo.settings.X` are the same object.
@@ -99,18 +99,18 @@ Two facts that are easy to miss:
 ```
 
 The reference solver runs the same pipeline with explicit loops (`reference.information`, `reference.covariance`) and is
-selected with `engine="reference"` in [`evolution`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L291-318).
+selected with `engine="reference"` in [`evolution`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L332-359).
 
 ---
 
 ## 4. The data objects
 
-**Settings** (internal; the interface of `gogo/spec.py` lowers to them: [`Scenario`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/settings.py#L431-682)) are what the engine reads. They contain no arrays and no behaviour, only values, and a variant
+**Settings** (internal; the interface of `gogo/spec.py` lowers to them: [`Scenario`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/settings.py#L493-760)) are what the engine reads. They contain no arrays and no behaviour, only values, and a variant
 of a study is one `dataclasses.replace` away (`Scenario.drop`, `Scenario.degrade`).
 
-**Reference objects.** [`Pass`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L527-561) is one tracking window of one observable: `station, observable, a, b, sigma, dt_ref, sigma_bias,
-profile, body, group`. Its information rate is \(w = 1/(\sigma^2\,\Delta t_\text{ref})\). [`Event`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L618-627) is a single discrete
-measurement. A model ([`CruiseModel`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L33-63), [`KeplerModel`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L215-277), [`GeoModel`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L346-408), [`FlybyModel`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L304-343)) holds the nominal epoch
+**Reference objects.** [`Pass`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L530-564) is one tracking window of one observable: `station, observable, a, b, sigma, dt_ref, sigma_bias,
+profile, body, group`. Its information rate is \(w = 1/(\sigma^2\,\Delta t_\text{ref})\). [`Event`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L621-630) is a single discrete
+measurement. A model ([`CruiseModel`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L33-63), [`KeplerModel`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L217-279), [`GeoModel`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L348-410), [`FlybyModel`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L306-345)) holds the nominal epoch
 state, the prior factor and the stations.
 
 **Engine pytrees.**
@@ -120,7 +120,7 @@ state, the prior factor and the stations.
 - [`PassTable`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L26-39): K passes as arrays `station, obs, a, b, w, sb2, prof, ...`, where `obs` is an index into the observable
   registry, `sb2` the *variance* of the per-pass bias prior (0: no bias) and `prof` a `(K, m)` weight profile.
 - [`EventTable`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L42-50): the same for E point measurements.
-- [`Evolution`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L145-231): the result of an evolution over time (times, sigmas, pass windows, optionally the full covariance).
+- [`Evolution`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L182-268): the result of an evolution over time (times, sigmas, pass windows, optionally the full covariance).
 
 **The parameter vector.** The normalised parameters \(q\) map to the physical ones by \(p = p_\text{nom} + S q\),
 \(S S^\top = P_0\) ([`_prior_factor`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/model.py#L50-64)). Their layout is
@@ -130,7 +130,7 @@ p = \big[\;\underbrace{x_1,\dots,x_N}_{6N\ \text{epoch states}},\;\underbrace{\D
 \]
 
 and `n = len(p)`. In proximity operations the layout is `[relative state (6), GM, C_r, small body's state (6), impulses (3 each), shared-bias slots]`. This
-layout is built in [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L404-431); the dimension `n` is the width of every row block in the engine.
+layout is built in [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L460-490); the dimension `n` is the width of every row block in the engine.
 
 ---
 
@@ -139,10 +139,10 @@ layout is built in [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/go
 1. [Worked example: one pass](walkthrough.md): the central computation on a case small enough to print.
 2. [`gogo/settings.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/settings.py) (the vocabulary), then [`build_passes`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L51-81) (how settings become passes).
 3. [`Model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L49-82), [`PassTable`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L26-39) and the module docstring of [`gogo/core/information.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py).
-4. [`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-106), then [`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L147-153) and [`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L147-153) (the matrix form and the
-   square-root form of the same quantity), then [`parameter_covariance`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L190-194).
-5. [`_evolution_cov`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L232-256) (why `evolution` is much faster than calling `knowledge_at` repeatedly).
-6. [`Observable`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L38-44) and [`h_doppler`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L98-100) (the extension point), then [`kepler_propagate`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L72-102).
+4. [`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-112), then [`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L153-159) and [`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L153-159) (the matrix form and the
+   square-root form of the same quantity), then [`parameter_covariance`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L196-200).
+5. [`_evolution_cov`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L238-262) (why `evolution` is much faster than calling `knowledge_at` repeatedly).
+6. [`Observable`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L38-44) and [`h_doppler`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L98-100) (the extension point), then [`kepler_propagate`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L71-101).
 7. [`gogo/core/analysis.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/analysis.py) ([`_one`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/analysis.py#L120-133) is the whole idea of dropouts in a dozen lines), then the scenario-level layers
    [`gogo/analysis.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/analysis.py), [`gogo/optimize.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/optimize.py), [`gogo/flyby.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py).
 8. [`gogo/reference.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py) last: it is the independent check, so read it as a reviewer of the engine, not as part of it.
@@ -167,8 +167,12 @@ The sensitivity of an observable to the parameters is
 g(t) \;=\; \frac{\partial h}{\partial x}\Big|_{x_\text{nom}(t)}\;\Phi(t)\;S ,\qquad \Phi(t)=\frac{\partial x(t)}{\partial p}\Big|_{p_\text{nom}},
 \]
 
-evaluated by forward-mode autodiff ([`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-106)): `jax.jacfwd` of the propagator gives \(\Phi\) and `jax.jacfwd` of the
-observable gives \(\partial h/\partial x\). There is no variational-equation integration and no table of \(\Phi\); that is why a
+evaluated by forward-mode autodiff ([`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-112)): `jax.jacfwd` of the propagator gives \(\Phi\) and `jax.jacfwd` of the
+observable gives \(\partial h/\partial x\). Since the DBE-P migration \(\Phi\) is composed from the back-ends' Jacobians (`J["z"]`, the parameter and
+control blocks, and for an uncertain manoeuvre time the epoch blocks `J["t"]`, `J["dt"]` by DBE-P section 12, rule 7): gogo's analytic arcs give
+them by autodiff, didi's cached arcs from its variational equations. For a landmark the target of the observation depends on parameters too (its
+offset and the Moon's orientation), and the row gains \(\partial h/\partial r_t\,\partial r_t/\partial p\,S\) (`observables.target_jacobian`,
+`Geometry.landmark_position`). There is no table of \(\Phi\) for the analytic arcs; that is why a
 scenario costs milliseconds. The observable is selected from the registry by index with `lax.switch`, so adding an observable does not touch
 the engine ([`register`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L50-61)).
 
@@ -176,11 +180,11 @@ Observables (all in [`gogo/core/observables.py`](https://gitlab.esa.int/Ruaraidh
 \(\dot\rho = (r-r_s)\cdot(v-v_s)/\rho\) ([`h_doppler`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L98-100)), delta-DOR \((\rho_2-\rho_1)/c\) ([`h_delta_dor`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L103-107)), topocentric angles
 ([`h_angles`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L110-117)), onboard direction to a flyby planet ([`h_target_angles`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L120-127)).
 
-**Dynamics.** [`kepler_propagate`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L72-102) solves the Kepler problem with *universal variables* and Stumpff functions
-([`stumpff`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L31-41)), with a **fixed number** of Newton iterations (a static model property, [`kepler_iterations`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L44-47)). A fixed count makes the
+**Dynamics.** [`kepler_propagate`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L71-101) solves the Kepler problem with *universal variables* and Stumpff functions
+([`stumpff`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L30-40)), with a **fixed number** of Newton iterations (a static model property, [`kepler_iterations`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L43-46)). A fixed count makes the
 function a pure array program, so plain forward-mode autodiff gives the state transition matrix; after convergence the derivative of the
 unrolled iteration equals the implicit-function derivative (the tests compare it with the variational STM to 1e-9). The same routine
-handles hyperbolic arcs (flybys) with a different starting value. Secular J2 ([`kepler_j2_propagate`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L118-143)) is written as rotations of a Kepler orbit,
+handles hyperbolic arcs (flybys) with a different starting value. Secular J2 ([`kepler_j2_propagate`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L117-142)) is written as rotations of a Kepler orbit,
 so its autodiff STM includes the dependence of the drift rates on \(a,e,i\). Details and limits: [Dynamics](principles/dynamics.md).
 
 *References.* Universal variables: Battin (1999), Vallado (2013). State transition matrix and variational equations: Montenbruck & Gill
@@ -197,7 +201,7 @@ A pass of white noise \(\sigma\) at cadence \(\Delta t_\text{ref}\) contributes 
 \]
 
 with \(x_i,\lambda_i\) the Gauss-Legendre nodes and weights on \([-1,1]\). The window is **split at the knots of the weight profile**, so no kink
-of the piecewise-linear profile lies inside a panel ([`pass_nodes`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L115-126)); a constant weight is one segment, a profile with
+of the piecewise-linear profile lies inside a panel ([`pass_nodes`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L121-132)); a constant weight is one segment, a profile with
 \(m\) knots has \(m-1\) segments of `nq` nodes each (`NQ` = [`NQ`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L32) = 12 by default). A truncated pass (data up to \(t<b\)) integrates
 \([a,\min(b,t)]\) with the profile of the full window.
 
@@ -228,10 +232,10 @@ Marginalising \(q_b\) is the Schur complement \(\Lambda_{qq}-\Lambda_{qb}\Lambda
 
 The first term is the within-pass variation of the geometry, which a constant bias cannot mimic; the second is the pass-average
 information, shrunk by the bias (for \(\sigma_b\to\infty\) it vanishes, for \(\sigma_b=0\) it is \(W\bar g^\top\bar g\)). Every component of a vector
-observable has its own bias and the same weights. Code: [`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L147-153) (the matrix) and
-[`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L147-153) (the same thing as rows). The reference implements the same algebra independently in
-[`_component_information`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L592-602) and, as a *check without any Schur algebra*, by an explicit augmented system with one bias parameter per pass
-component in [`covariance_augmented`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L646-665). Consequences (the \(\Delta t^3\) law of short passes, shared biases) are in [Biases](principles/biases.md).
+observable has its own bias and the same weights. Code: [`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L153-159) (the matrix) and
+[`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L153-159) (the same thing as rows). The reference implements the same algebra independently in
+[`_component_information`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L595-605) and, as a *check without any Schur algebra*, by an explicit augmented system with one bias parameter per pass
+component in [`covariance_augmented`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L649-668). Consequences (the \(\Delta t^3\) law of short passes, shared biases) are in [Biases](principles/biases.md).
 
 Why *centred*: the within-pass term is about \(10^{-13}\) of \(\bar g^\top\bar g\) for a deep-space pass, so any formula that forms the
 uncentred sum and subtracts a mean-squared term loses it in float64. This is also why the first design (cumulative integrals
@@ -254,7 +258,7 @@ Stack them and take one QR factorisation:
 Squaring the information would square the condition number; the QR works with \(\mathcal A\), whose condition number is \(\sqrt{\operatorname{cond}\Lambda}\).
 Right after one pass \(\operatorname{cond}\Lambda\approx2\times10^{14}\) in the demo scenarios, where inverting the normal matrix is off by
 about \(10^{-3}\) and the QR is good to \(10^{-6}\) or better (the [worked example](walkthrough.md#why-a-qr-and-not-the-normal-equations) reproduces this). Code:
-[`stacked_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L167-174) builds the stack, [`parameter_covariance`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L190-194) does `qr` and `solve_triangular`. [`_safe_sqrt`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L129-132) gives
+[`stacked_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L173-180) builds the stack, [`parameter_covariance`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L196-200) does `qr` and `solve_triangular`. [`_safe_sqrt`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L135-138) gives
 the square root a finite derivative at zero weight, which is why the gradient with respect to the end of a pass of *exactly* zero length is reported as
 zero (a documented corner).
 
@@ -271,13 +275,13 @@ P_x(t)=(J S)\,P_q\,(J S)^\top,\qquad J=\frac{\partial x(t)}{\partial p}\Big|_{p_
 \]
 
 and the reported metrics are, with \(P\) the \(3\times3\) position block, \(u\) the unit Earth-to-spacecraft direction **at the epoch \(t\)** and
-\(A\) the rows of the radial, along-track and cross-track unit vectors of the nominal trajectory ([`rtn_axes`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L272-278)):
+\(A\) the rows of the radial, along-track and cross-track unit vectors of the nominal trajectory ([`rtn_axes`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L278-284)):
 
 \[
 \sigma_\text{los}=\sqrt{u^\top P u},\qquad \sigma_\text{sky}=\sqrt{\operatorname{tr}P-\sigma_\text{los}^2},\qquad \sigma_{R,T,N}=\sqrt{\operatorname{diag}(A P A^\top)} .
 \]
 
-Code: [`state_covariance_from`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L184-187), [`sigmas`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L281-288), [`knowledge_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L130-133), [`sigma_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/analysis.py#L79-81). The filter view (data up
+Code: [`state_covariance_from`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L190-193), [`sigmas`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L287-294), [`knowledge_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L167-170), [`sigma_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/analysis.py#L79-81). The filter view (data up
 to \(t\)) is the default; the smoother is the same formula with all data, the predictor is the end-of-tracking covariance mapped
 forward by \(\Phi\) ([Information form](principles/information.md)). More views of the full \(6\times6\) matrix (correlations, principal axes,
 velocity, Kepler elements, \(C_E=E\,P\,E^\top\) with \(E\) the element Jacobian) are in [`gogo/metrics.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/metrics.py), for example
@@ -285,12 +289,12 @@ velocity, Kepler elements, \(C_E=E\,P\,E^\top\) with \(E\) the element Jacobian)
 
 ### 6.7 Evolution over time: compress completed passes
 
-Evaluating `knowledge_at` at every epoch would re-integrate every completed pass again and again. [`_evolution_cov`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L232-256) instead computes the rows of every
+Evaluating `knowledge_at` at every epoch would re-integrate every completed pass again and again. [`_evolution_cov`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L238-262) instead computes the rows of every
 **full** pass once and compresses each to a square-root factor \(R_k=\operatorname{qr}(A_k)\) (an \(n\times n\) triangle, \(\Lambda_k=R_k^\top R_k\)). At each epoch
 it stacks the identity, the factors of the passes completed by \(t\), the fresh rows of the (few) passes in progress, and the events, and does one QR. `max_active`
 is the largest number of overlapping passes ([`max_concurrent`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L71-79)); under `jit`/`grad` the schedule is traced, so pass it explicitly or
 every pass is treated as possibly active (correct, slower). The result equals `knowledge_at` to about \(10^{-11}\) and is differentiable.
-Evaluation times are a regular grid **plus the start and end of every pass** ([`sample_times`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L136-142)), which is the plot convention.
+Evaluation times are a regular grid **plus the start and end of every pass** ([`sample_times`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L173-179)), which is the plot convention.
 
 ### 6.8 Gradients
 
@@ -321,24 +325,31 @@ Range and Doppler of one window are lost together (`groups`, set in [`pass_group
 The pass windows come from geometry, in numpy ([`gogo/schedule.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/schedule.py)). The meridian transit of the *moving* line of sight is solved per day by fixed-point iteration,
 \(t\leftarrow t+\operatorname{wrap}(\text{RA}(t)-\text{LST}(t))/\Omega_\oplus\) ([`transit_times`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/schedule.py#L19-39)); an elevation mask gives rise and set as the roots of
 \(\sin e(t)-\sin e_\text{mask}\) around the transit by Brent's method ([`visible_interval`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/schedule.py#L63-74)); `offset_hours` shifts the placement and the window is the requested interval
-intersected with the visible one ([`numbered_windows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/schedule.py#L128-140)); [`best_common_time`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/schedule.py#L224-233) places baseline events where both stations see the spacecraft. The elevation
-weight profile is \(\sin^2 e\) of the nominal geometry, peak-normalised ([`elevation_factor`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/schedule.py#L256-260)). Spherical Earth, local vertical, no refraction.
+intersected with the visible one ([`numbered_windows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/schedule.py#L128-140)); [`best_common_time`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/schedule.py#L264-273) places baseline events where both stations see the spacecraft. The elevation
+weight profile is \(\sin^2 e\) of the nominal geometry, peak-normalised ([`elevation_factor`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/schedule.py#L296-300)). Spherical Earth, local vertical, no refraction. The
+transit is when the spacecraft's right ascension equals that of the station's zenith, which turns with the Earth of the scenario environment
+(BODY:EARTH). For a lunar orbiter every window is cut where the Moon hides the spacecraft (`schedule._occultation_split`: the line of sight sampled
+every 60 s, edges to 1e-3 s; each visible arc keeps its pass number).
 
 ### 6.11 Several bodies, manoeuvres, random accelerations
 
 \(N\) bodies are \(N\) independent arcs, coupled only by the measurements (links to the ground and between bodies) and the prior, so the state is \(6N\) and the information
-\(6N\times6N\); a pair observable takes two body states and fills the two \(6\)-blocks of \(\partial h/\partial x\) ([`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-106), [`h_isl_range`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L135-137)). An **estimated manoeuvre** is an impulsive
-\(\Delta v\) at a known time, appended to \(p\) with the prior of its execution error; after it the arc restarts from the state at that time ([`Trajectory.at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L252-274)).
-Random accelerations are lumped into velocity impulses on a grid ([`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L404-431)). **Shared biases** (one per group of passes) are further parameters
+\(6N\times6N\); a pair observable takes two body states and fills the two \(6\)-blocks of \(\partial h/\partial x\) ([`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-112), [`h_isl_range`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L135-137)). An **estimated manoeuvre** is an impulsive
+\(\Delta v\) at a known time, appended to \(p\) with the prior of its execution error; after it the arc restarts from the state at that time ([`Trajectory.at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L274-296)).
+Random accelerations are lumped into velocity impulses on a grid ([`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L460-490)). Their 1-sigma may be given in the RTN axes of the
+nominal orbit: the prior factor of each interval is rotated into ICRF from the nominal state at its middle (`compile._rtn_noise`), so a correlated process is
+correlated per RTN axis. A manoeuvre's **execution time** may be a parameter too (its delay, nominal zero): moving the boundary of two arcs composes by
+DBE-P section 12, rule 7 (`J["dt"]` of the arc that ends at the burn, `J["t"] - J["dt"]` of the arc that starts there; inside didi's cached arcs the same at
+the fixed epochs of the nodes). **Shared biases** (one per group of passes) are further parameters
 \(p[\text{bias\_base}+\text{group}\cdot\text{bias\_dim}+\text{component}]\), so repeating passes cannot average them away. Guide: [Phase 5](guide/phase5.md).
 
 ### 6.12 Flybys: patched conic and the B-plane
 
-The state is continuous through the encounter: heliocentric arc to a fixed patch epoch \(t_\text{in}\), planetocentric hyperbola to \(t_\text{out}\), heliocentric arc again ([`Trajectory.at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L252-274)); \(\Phi\) is
+The state is continuous through the encounter: heliocentric arc to a fixed patch epoch \(t_\text{in}\), planetocentric hyperbola to \(t_\text{out}\), heliocentric arc again ([`Trajectory.at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L274-296)); \(\Phi\) is
 the chain of the three two-body maps, obtained by differentiating the composed function. The **B-plane** coordinates \((B\cdot T,\,B\cdot R)\) and the time of periapsis of the planetocentric
-hyperbola are a differentiable function of the parameters ([`bplane`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L70-80)), so their covariance is \(P_B=J_B P_q J_B^\top\) ([`bplane_knowledge`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L225-229)). The amplification of the planetocentric arc
-is its \(6\times6\) map ([`amplification`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L253-257)), and [`linearity_check`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L281-291) pushes a Monte Carlo through the non-linear map and compares with the linear covariance (nonlinearity index, impact fraction).
-Mission design from \(v_\infty\), approach direction and B-plane aim: [`design`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L105-114). Guide: [Flybys](guide/flybys.md).
+hyperbola are a differentiable function of the parameters ([`bplane`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L68-78)), so their covariance is \(P_B=J_B P_q J_B^\top\) ([`bplane_knowledge`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L223-227)). The amplification of the planetocentric arc
+is its \(6\times6\) map ([`amplification`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L251-255)), and [`linearity_check`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L279-289) pushes a Monte Carlo through the non-linear map and compares with the linear covariance (nonlinearity index, impact fraction).
+Mission design from \(v_\infty\), approach direction and B-plane aim: [`design`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/flyby.py#L103-112). Guide: [Flybys](guide/flybys.md).
 
 *References.* The B-plane: Kizner (1961). Patched conics: Battin (1999).
 
@@ -361,6 +372,16 @@ $C_r$ estimated), so $x_{sc}=x_{ast}+x_{rel}$. Ground range and Doppler see the 
 optical angles to the body centre are ordinary inter-body links (`Pass(between=("probe", "asteroid"), ...)`) and see only the relative state, which is how the two are separated.
 Manoeuvres of the spacecraft are supported: the relative arc becomes a sequence of arcs (impulses as didi's `dv` control), the execution error of each manoeuvre adds three columns to the cache and three parameters after $C_r$, and `design_sequence` shoot a chain of arcs through given waypoints. Details: [Proximity operations](principles/proximity.md); example: [Apophis flyby sequence](examples/apophis_flyby_demo.md).
 
+### 6.13c Lunar orbiters and landmarks
+
+A lunar orbiter (`Kepler(central="moon")`) is two-body motion about the Moon with its state Moon-centred in ICRF axes; the geometry's Earth and stations
+are offset by the Earth's position relative to the Moon from the scenario environment (`Geometry` kind `"lunar"`), and the ground passes are cut at
+the Moon's occultations (6.10). A **landmark** is a point fixed in BODY:MOON; the onboard observation is the direction from the spacecraft to it in
+inertial axes, the same function as the flyby target angles with the landmark's position as the target. Its position depends on its own offset and
+on the Moon's orientation offsets (orient:MOON:W0, ra0, dec0 of the environment, differentiable through the pose), so the sensitivity row gains
+those columns (6.2). Events are kept at the times asked for when the spacecraft is above the landmark's horizon by a mask. Step notes: G5a, G5b in
+`design/dbep-migration.md`.
+
 ### 6.14 Schedule optimisation
 
 For every candidate arc (the visible arc of a station and day) choose a length \(\ell_k\in[0,L_k]\) and a start fraction \(s_k\in[0,1]\); the window is
@@ -379,7 +400,7 @@ Every fast result is checked against an **independent slow** one ([Validation](v
 |---|---|
 | autodiff partials against analytic partials of the reference | `tests/test_fast.py`, `tests/test_kepler.py`, `tests/test_observables.py` |
 | engine against the reference solver (explicit numpy augmented system, DOP853 variational equations) | `tests/test_fast.py`, `tests/test_kepler.py`, `tests/test_orbiter.py`, `tests/test_flyby.py` |
-| against 50-digit arithmetic where the problem is ill-conditioned ([`covariance_mp`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L672-713)) | `tests/test_fast.py`, `tests/test_kepler.py`, `tests/test_profile.py`, `tests/test_observables.py`, `tests/test_orbiter.py` |
+| against 50-digit arithmetic where the problem is ill-conditioned ([`covariance_mp`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L675-716)) | `tests/test_fast.py`, `tests/test_kepler.py`, `tests/test_profile.py`, `tests/test_observables.py`, `tests/test_orbiter.py` |
 | the reference itself: textbook behaviour and finite-difference checks of its partials | `tests/test_reference.py` |
 | gradients against finite differences | `tests/test_fast.py`, `tests/test_phase3.py`, `tests/test_profile.py`, `tests/test_nuisance.py`, `tests/test_observables.py`, `tests/test_flyby.py` (and others) |
 | short-pass and long-pass limits, positivity | `tests/test_nuisance.py` |
@@ -395,7 +416,7 @@ The roadmap asks to run the suite file by file: one process with every file abor
 
 ## 8. Things that look odd and are on purpose
 
-- **Fixed Newton iterations** in the Kepler solver: a static count, so the function is differentiable without a custom rule. Long arcs need more ([`kepler_iterations`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L44-47), [`geo_iterations`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L50-53)).
+- **Fixed Newton iterations** in the Kepler solver: a static count, so the function is differentiable without a custom rule. Long arcs need more ([`kepler_iterations`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L43-46), [`geo_iterations`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py#L49-52)).
 - **`register()` clears the JAX compilation caches**, because the registry is part of every trace. Register observables once, at start-up.
 - **Zero-padded sensitivities**: every observable's \(g\) is padded to the largest registered dimension ([`max_dim`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L84-85)) so that one `lax.switch` serves them all.
 - **One bias per pass whatever the profile does**: a mid-pass dropout is not two shorter passes (it keeps more information).

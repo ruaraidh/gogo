@@ -34,15 +34,20 @@ scn.covariance(days(14)).sigmas()            # the covariance at one epoch
   and a `prior=Prior(...)`. A source names its `station` and, with several spacecraft, its `body`. The errors say what is missing; read them, they list the valid choices.
 * **Names only.** Stations, bodies (keys of `trajectories`), sources, arcs and impulses are referred to by name (`Pass.station/.body/.between`, `Event.stations/.body`,
   `scn.source(name)`, `scn.drop(name, ...)`, `scn.covariance(at, body=, relative_to=)`). Never by index.
-* **Frames.** `origin` is `earth` or `sun`, `axes` is `equatorial` or `ecliptic` (J2000 mean). Conversions: `gogo.frames`; definitions:
+* **Frames.** `origin` is `earth`, `sun` or `moon`, `axes` is `equatorial` or `ecliptic` (J2000 mean). Conversions: `gogo.frames`; definitions:
   `docs/guide/frames.md` (generated). Radii (`keprad`) and elements are about the centre of the origin body.
 * **Units.** Every time is a `Duration` with its unit (`days(14)`, `hours(4)`; a bare number is refused); distances in km, velocities in km/s, angles in degrees.
 * **Edits return copies.** Use `dataclasses.replace`, or the methods `scn.drop(source, *numbers)`, `scn.degrade(source, factor)`, `scn.with_companion(name, dr_km, dv_kms)`.
-* **Manoeuvres and random accelerations live in the trajectory**: `Impulse(name, at=days(10), dv_kms=, error_kms=, gain_error=, axes=)` between two arcs, `Trajectory(..., noise=AccelNoise(...))`.
+* **Manoeuvres and random accelerations live in the trajectory**: `Impulse(name, at=days(10), dv_kms=, error_kms=, gain_error=, axes=, time_error=seconds(60))` between two arcs
+  (`time_error`: the burn early or late, estimated), `Trajectory(..., noise=AccelNoise(sigma_kms2=, interval=, axes="inertial" | "rtn"))` (with `"rtn"`, one sigma or `(R, T, N)`).
+  Both work in proximity operations too; the reference solver refuses time errors and RTN noise.
 * **Several spacecraft:** several entries of `trajectories`, same dynamics; a `Pass(between=("a", "b"), ...)` for inter-body data. `scn.with_companion("b", dr_km=..., dv_kms=...)` makes a second spacecraft next to the first.
 * **Proximity operations:** `SmallBody(name, kepler|cartesian|keprad=..., axes=..., prior..., gm_km3s2=, gm_rel_sigma=)` and arcs `Proximity(small_body=, srp=Srp(cr=, cr_sigma=, area_to_mass_m2kg=))`,
   state **relative to the body**. One spacecraft per proximity scenario (more raises "not supported yet"). Design arcs with `gogo.proximity.arc_sequence(small_body,
   Proximity(small_body=, srp=), waypoints, durations_days, closest_km=...)`, then `Trajectory(*design.elements(small_body, srp, error_kms=...), prior=...)`.
+* **Lunar orbiters:** `Kepler(central="moon", ..., origin="moon")`, tracked from the Earth (ground passes cut where the Moon hides the spacecraft); two-body about
+  the Moon. **Landmarks:** `Scenario(landmarks=(Landmark(name, lat_deg=, lon_deg=, sigma_km=),), moon_orientation=MoonOrientation(w0_sigma_deg, ra0_sigma_deg, dec0_sigma_deg))` and
+  `Event(observable="landmark", landmark=name, stations=(), sigma=, times= | first=, every=, visibility_mask_deg=)`: the direction to the landmark, its position and the Moon's orientation estimated.
 * Defaults for noise are **placeholders**: start from `Pass.preset(...)` / `AccelNoise.preset(...)` and override.
 * The settings tables of `gogo.settings` are **internal** (the interface lowers to them with `scn.lowered()`); `from_legacy(settings_scenario)` brings an old study over.
 
@@ -57,6 +62,8 @@ scn.covariance(days(14)).sigmas()            # the covariance at one epoch
 | Epochs, states, building the reference model | `gogo/epoch.py`, `gogo/model.py` |
 | Engine (information form, passes) | `gogo/core/information.py`, `gogo/core/trajectory.py`, `gogo/core/compile.py` |
 | Proximity model and design | `gogo/proximity.py` |
+| The scenario environment (DE440, the Earth's and the Moon's orientation), time scales | `gogo/backends/environment.py`, `gogo/ephemeris.py`, `gogo/epoch.py` |
+| Landmarks, lunar orbiters | `gogo/core/geometry.py` (`landmark_position`), `gogo/scenario.py` (`landmark_elevation_deg`), `tests/test_lunar.py`, `tests/test_landmarks.py` |
 | Public analysis API | `gogo/spec.py` (`Scenario` and its study methods), `gogo/results.py`, `gogo/scenario.py`, `gogo/analysis.py`, `gogo/optimize.py`, `gogo/viz.py` |
 | Interface reference (generated) | `docs/guide/interface-reference.md` (`python3 tools/gen_interface_reference.py`; a test fails when it is stale) |
 | Test factories with the former defaults | `tests/states.py` (`sky`, `earth_orbit`, `companion`, `a_station`, `a_tracking`, ...) |
