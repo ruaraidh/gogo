@@ -140,7 +140,7 @@ An impulsive velocity change `dv_kms` [km/s] in `axes` ('equatorial' | 'ecliptic
 
 ### `AccelNoise`
 
-Unmodelled acceleration (solar radiation pressure, outgassing, leakage) as a random acceleration per axis, independent in every interval of length `interval`, estimated as a velocity change at the middle of the interval. `sigma_kms2`: 1-sigma per axis [km/s^2]. `correlation`: correlation time of a first-order Gauss-Markov process (default: independent intervals). `start`, `end`: the span (default: the whole scenario). Every interval adds 3 parameters: keep their number moderate. `AccelNoise.preset("deep_space", ...)` starts from a named preset.
+Unmodelled acceleration (solar radiation pressure, outgassing, leakage) as a random acceleration per axis, independent in every interval of length `interval`, estimated as a velocity change at the middle of the interval. `sigma_kms2`: 1-sigma per axis [km/s^2]. `axes`: 'inertial' (default: the same sigma on every inertial axis) or 'rtn' (the radial, along-track and cross-track axes of the spacecraft's nominal orbit about the centre of its motion, at the middle of each interval); with 'rtn', `sigma_kms2` may be three values (R, T, N). `correlation`: correlation time of a first-order Gauss-Markov process (default: independent intervals; per axis). `start`, `end`: the span (default: the whole scenario). Every interval adds 3 parameters: keep their number moderate. `AccelNoise.preset("deep_space", ...)` starts from a named preset.
 
 | field | default |
 |---|---|
@@ -149,6 +149,7 @@ Unmodelled acceleration (solar radiation pressure, outgassing, leakage) as a ran
 | `correlation` | `None` |
 | `start` | `None` |
 | `end` | `None` |
+| `axes` | `'inertial'` |
 
 ### `Prior`
 

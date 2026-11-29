@@ -94,6 +94,18 @@ assert cut.loss() > 1.0                       # worse at the end than with the d
 print(cut.table())                            # cut.plot() draws both curves with a line at the cut-off
 ```
 
+## Random accelerations in RTN axes
+
+An unmodelled acceleration often has a direction: solar pressure pushes away from the Sun, a leak along a body axis. `AccelNoise(..., axes="rtn")`
+gives its 1-sigma on the radial, along-track and cross-track axes of the nominal orbit (about the Earth or the Sun, the centre of the motion), one value
+or three, `(R, T, N)`. A new value every `interval`, as a velocity change at the middle of the interval; `correlation=` correlates them per axis.
+
+```python
+rtn = replace(base, trajectories={"probe": Trajectory(*probe.elements, prior=probe.prior,
+                                                      noise=(AccelNoise(sigma_kms2=(0.5e-12, 2e-12, 0.5e-12), interval=days(1), axes="rtn"),))})
+assert total(rtn) >= ref_total                # noise only adds uncertainty
+```
+
 ## Degrade passes
 
 `degrade(source, factor)` multiplies the noise of a source. Weather on a single pass is a weight profile for that pass: weights at evenly spaced

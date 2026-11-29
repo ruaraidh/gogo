@@ -112,11 +112,12 @@ FIELD_DOCS = {
         "sigma_gain": "Gain error: fraction of |dv| along the burn direction (0.0: none).",
     },
     "AccelerationNoiseSettings": {
-        "sigma_kms2": "Required (or a preset). 1-sigma per axis [km/s^2] (1e-12 km/s^2 = 1 nm/s^2; see the presets).",
+        "sigma_kms2": "Required (or a preset). 1-sigma per axis [km/s^2] (1e-12 km/s^2 = 1 nm/s^2; see the presets); with axes='rtn' one value or three, (R, T, N).",
         "interval_hours": "Required (or a preset). A new independent value every this many hours.",
         "start_days": "First interval starts at this day.",
         "end_days": "Last interval ends at this day; None: the scenario end.",
         "correlation_hours": "Correlation time [h] of the acceleration, a first-order Gauss-Markov process: the values of two intervals correlate as exp(-|dt|/tau). None: independent intervals. Evaluated by the engine; the reference solver (`engine='reference'`) refuses it.",
+        "axes": "'inertial' (one sigma on every inertial axis) or 'rtn' (radial, along-track, cross-track of the body's nominal orbit about the centre of its motion, at the middle of each interval; the correlation is per RTN axis). Evaluated by the engine; the reference solver refuses 'rtn'.",
     },
     "EventSettings": {
         "observable": "Required. Name of the observable ('delta_dor', 'angles', 'target_angles', or a registered one).",
