@@ -106,7 +106,11 @@ def test_proximity_model_layout_and_state_with_manoeuvres():
     assert S[14, 14] > 0                    # execution error prior on the first velocity change
     ts = np.array([1.0, 2.5, 4.5, 5.9]) * DAY
     got = np.array([np.asarray(E.spacecraft_state(m, t, m.p_nom)) for t in ts])
-    ref = reference(X0, MT, (B.T @ np.asarray(m.p_nom))[14:20].reshape(2, 3), ts)     # the reference in ecliptic axes, as the reported states
+    # the reference in ecliptic axes, as the reported states, with didi's forces (step G2): the body's gravity and the Sun's tide (no pressure:
+    # the area is zero), the body on its own orbit
+    from didi_oracle import relative_motion
+    ast = X.asteroid_view(s.small_body, s.spacecraft[0])
+    ref = relative_motion(X0, X.body_state(ast), GM, 0.0, 0.0, MT, (B.T @ np.asarray(m.p_nom))[14:20].reshape(2, 3), ts)
     assert np.abs(got[:, :6] - got[:, 6:] - ref).max() < 1e-6                           # relative state
 
 

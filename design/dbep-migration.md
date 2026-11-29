@@ -131,6 +131,24 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   `compile` (through `gogo.frames`), the B-plane's reporting in ecliptic axes (the design's convention), and `dynamics.py`, the library of gogo's
   planet and Earth models that `GogoEnvironment` evaluates.
 
+- **G2 (2026-11-29): proximity operations on didi.** The cached relative arc of proximity operations (and of a handover) is built from didi's
+  `BodyAdapter` (an integrated small body, MIGRATION step 4 of didi) by `gogo/backends/didi_proximity.py`, registered as the core's proximity
+  builder (`core/backend.register_proximity`; the core still imports `dbep` only). The cache keeps the layout the chain reads (quintic Hermite
+  nodes per arc), built by DBE-P's rules only: one `step` per block of at most 256 grid intervals, chained across blocks and impulses (section
+  12, rule 1); the nodes from `dense(partials=True)`; the Hermite derivatives from one-sided five-point differences of dense values (every point
+  on one dense path; a central difference across a node mixes two paths and spoiled the second derivative, measured). didi integrates with a
+  step of at most 6 h. Registry binding: GM is `gm:<BODY>`, Cr is `cr_a_m` = Cr A/m 1e-6. New: the relative motion depends on the small body's
+  state (the Sun's tide, the Sun's direction for the pressure), so the cache has six more columns (the body's state at its start; a handover
+  maps them through the body's chain at the arrival, `Chain.base_cols`).
+  Physics change (intended): didi adds the Sun as a third body, uses its own solar constant and its GM of the Sun. Measured on the golden cases:
+  the relative state of `proximity_manoeuvres` moves by 0.12 km after 6 days on a 10 km orbit; the covariances by 3e-4 (`proximity`) and 3e-3
+  (`proximity_manoeuvres`) relative; both re-recorded (reason: didi's forces). Independent checks: the cache against didi's dense output between
+  nodes (5e-12 km, 1e-12 in the sensitivities) and against a numpy DOP853 integration of the same forces (1e-9 km; the handover's 2000 km arc to
+  7e-7 km, the oracle's floor); the proximity oracles of the tests now use didi's forces (`tests/didi_oracle.py`), with finite-difference steps
+  re-measured (GM and Cr columns: rounding-limited, stated in the tests). Cost: a cache of 28 nodes builds in 0.1 s, the 95 000-node grid of
+  `tests/test_smallbody.py` in 78 s (didi computes every Jacobian block per step and dense output recomputes the nodes), remembered per
+  scenario. The legacy path (`core/numeric.py`) stays, used only when no builder is registered, until G3.
+
 ## Acceptance for every step
 
 - the golden tests hold at the existing family tolerances where the maths is unchanged (a refactor); where the physics changes on purpose the affected

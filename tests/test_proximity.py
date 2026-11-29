@@ -89,7 +89,10 @@ def test_relative_arc_state_and_sensitivities_against_independent_dop853(full):
     s, m, _ = full
     ast = AST_V
     xr, xa = icrf(X.relative_state(ast)), icrf(X.body_state(ast))          # the model's axes: the independent integration runs in them too
-    k_srp = ast.area_to_mass_m2kg * 4.56e-6 * 1e-3 * ref.AU ** 2
+    from didi.constants import AU_KM, C_LIGHT_M_S, SOLAR_FLUX_W_M2
+    from didi.ephemeris import body_gm
+    k_srp = ast.area_to_mass_m2kg * SOLAR_FLUX_W_M2 / C_LIGHT_M_S * 1e-3 * AU_KM ** 2        # didi's radiation pressure (step G2)
+    mu_s = body_gm("sun")
 
     def run(x0, gm, cr, t):
         """Independent: pure numpy right-hand side, the body's heliocentric two-body motion integrated together with the relative arc."""
@@ -99,14 +102,17 @@ def test_relative_arc_state_and_sensitivities_against_independent_dop853(full):
             ra, r = y[:3], y[6:9]
             rs = ra + r
             return np.concatenate([y[3:6], -ref.MU_SUN * ra / np.linalg.norm(ra) ** 3, y[9:12],
-                                   -gm * r / np.linalg.norm(r) ** 3 + cr * k_srp * rs / np.linalg.norm(rs) ** 3])
+                                   -gm * r / np.linalg.norm(r) ** 3 + cr * k_srp * rs / np.linalg.norm(rs) ** 3
+                                   + mu_s * ((-ra - r) / np.linalg.norm(ra + r) ** 3 + ra / np.linalg.norm(ra) ** 3)])     # the Sun's tide
         return solve_ivp(rhs2, (0, t), y0, method="DOP853", rtol=1e-13, atol=1e-15).y[6:, -1]
 
     t = 11.3 * DAY
     x, Psi = N.interpolate(m.trajectory.caches[0], t)
     ref_x = run(xr, ast.gm_km3s2, ast.cr, t)
     assert np.abs(np.asarray(x) - ref_x).max() < 1e-9                                        # km (sub-micrometre) over 11 d
-    for j, dp in ((6, 1e-6 * ast.gm_km3s2), (7, 1e-5)):
+    # Cr: a step of 1e-3. The pressure is linear in Cr, and the column's error falls from 4.5e-3 to 1.0e-4, 6.1e-5, 4.1e-6, 1.4e-7 for steps
+    # of 1e-7 to 1e-3 (rounding), then the orbit's own non-linearity shows (2.3e-6 at 1e-2); measured with didi's forces (step G2)
+    for j, dp in ((6, 1e-6 * ast.gm_km3s2), (7, 1e-3)):
         th = [ast.gm_km3s2, ast.cr]
         up, dn = list(th), list(th)
         up[j - 6] += dp
@@ -131,7 +137,10 @@ def test_heliocentric_state_is_body_plus_relative_and_columns(full):
     assert np.abs((x[:6] - x[6:]) - np.asarray(rel)).max() < 1e-7
     J = np.asarray(jax.jacfwd(lambda p: m.trajectory.state(t, p))(m.p_nom))                    # (12, n)
     assert J.shape == (12, 14)
-    assert np.abs(J[:6, 8:14] - J[6:, 8:14]).max() == 0                                      # the body state moves both
+    # the body's state moves the spacecraft as much as the body, plus its effect on the relative motion (the Sun's tide and the direction
+    # of the radiation pressure, which didi models: step G2): that part is the cache's body columns
+    rel_body = np.asarray(N.interpolate(m.trajectory.caches[0], t)[1])[:, -6:]
+    assert np.abs(J[:6, 8:14] - J[6:, 8:14] - rel_body).max() < 1e-12 * np.abs(J[6:, 8:14]).max() and np.abs(rel_body).max() > 0
     assert np.abs(J[6:, :8]).max() == 0                                                      # the body does not depend on the relative arc
     assert np.abs(J[:6, :6] - np.asarray(N.interpolate(m.trajectory.caches[0], t)[1])[:, :6]).max() < 1e-12
     x_ecl = np.asarray(E.spacecraft_state(m, t, m.p_nom))                                     # reported (ecliptic) by the test adapter

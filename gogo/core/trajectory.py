@@ -129,6 +129,8 @@ class Chain:
     cache: int | None = None
     cols: tuple = ()
     arrive: int | None = None
+    base_cols: bool = False   # the cache's last 6 columns are its sensitivity to the base body's state at the start of the cache (a handover
+                              # whose relative motion depends on the base body, as didi's does: design/dbep-migration.md, step G2)
     bounds: tuple = ()
     segments: tuple = ()
 
@@ -245,7 +247,7 @@ class Trajectory:
                 ta = self.t_imp[ch.arrive]
                 x, Psi = self._chain_at(ch, out[b], ta)
                 xb, Psib = self._chain_at(self.chains[ch.base], out[ch.base], ta)
-                out[b] = (*out[b], Psi - Psib)
+                out[b] = (*out[b], Psi - Psib, Psib)
         return tuple(out)
 
     def at(self, arcs, t):
@@ -261,7 +263,10 @@ class Trajectory:
             cols = jnp.asarray(ch.cols, jnp.int32)
             zero = jnp.zeros_like(Ps[ch.base])
             if ch.handover:                                          # the cache starts from the state handed over at the arrival
-                Psi_r = Psr[:, :6] @ arcs[b][3] + zero.at[:, cols].set(Psr[:, 6:])
+                if ch.base_cols:                                     # and from the base body's state there
+                    Psi_r = Psr[:, :6] @ arcs[b][3] + zero.at[:, cols].set(Psr[:, 6:-6]) + Psr[:, -6:] @ arcs[b][4]
+                else:
+                    Psi_r = Psr[:, :6] @ arcs[b][3] + zero.at[:, cols].set(Psr[:, 6:])
                 after = t >= self.t_imp[ch.arrive]
                 xs[b] = jnp.where(after, xs[ch.base] + xr, xs[b])
                 Ps[b] = jnp.where(after, Ps[ch.base] + Psi_r, Ps[b])
@@ -308,7 +313,12 @@ class Trajectory:
             if ch.handover:
                 ta = self.t_imp[ch.arrive]
                 rel0 = lambda q: self._plain_state(ch, ta, q) - self._plain_state(self.chains[ch.base], ta, q)
-                dx = Psr[:, :6] @ (rel0(p) - rel0(self.p_nom)) + Psr[:, 6:] @ (p[cols] - self.p_nom[cols])
+                if ch.base_cols:
+                    base0 = lambda q: self._plain_state(self.chains[ch.base], ta, q)
+                    dx = (Psr[:, :6] @ (rel0(p) - rel0(self.p_nom)) + Psr[:, 6:-6] @ (p[cols] - self.p_nom[cols])
+                          + Psr[:, -6:] @ (base0(p) - base0(self.p_nom)))
+                else:
+                    dx = Psr[:, :6] @ (rel0(p) - rel0(self.p_nom)) + Psr[:, 6:] @ (p[cols] - self.p_nom[cols])
                 out[b] = jnp.where(t >= ta, out[ch.base] + xr + dx, out[b])
             else:
                 out[b] = out[ch.base] + xr + Psr @ (p[cols] - self.p_nom[cols])

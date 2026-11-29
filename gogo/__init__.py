@@ -23,6 +23,8 @@ def _register_backends():
     from .core import backend
     backend.register(chain_backend)          # heliocentric ICRF for every arc of a chain; planetocentric arcs converted by dbep (step G1b)
     backend.register_environment(gogo_environment)       # the models of the geometry: the same as the back-ends' (DBE-P 0.9, one environment)
+    from .backends.didi_proximity import proximity_cache
+    backend.register_proximity(proximity_cache)          # proximity operations on didi's BodyAdapter (step G2)
 
 
 _register_backends()

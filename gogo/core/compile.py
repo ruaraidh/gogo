@@ -190,8 +190,16 @@ def _proximity(scn: Scenario, reg: Registry):
     mt = np.array([t_imp[k] for _, k in imp])
     p_nom = reg.p_nom
     dv = np.array([p_nom[j0:j0 + 3] for j0, _ in imp]).reshape(-1, 3)
-    f = prox.force(ast, scn.t_end)
     h = ast.step_s if ast.step_s else N.nominal_step(xr[:3], xr[3:], ast.gm_km3s2, ast.step_factor)
+    build = backend.proximity_cache()
+    if build is not None:                                                                       # didi (step G2): the relative motion
+        h = N.grid_step(np.diff(np.concatenate([[0.0], mt, [scn.t_end]])), h)                  # depends on the body's state too
+        cache = build(xr, xa, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h, seconds_past_j2000(scn.start_epoch),
+                      name=sb.name)
+        cols = (tuple(range(8)) + tuple(j for j0, _ in imp for j in range(j0, j0 + 3))
+                + tuple(range(s_ast.start, s_ast.start + 6)))
+        return [Chain(None, s_rel.start, base=1, cache=0, cols=cols), chains[1]], t_imp, (cache,)
+    f = prox.force(ast, scn.t_end)
     if len(imp):
         h = N.grid_step(np.diff(np.concatenate([[0.0], mt, [scn.t_end]])), h)
         cache = N.propagate_arcs(f, xr, theta, mt, dv, scn.t_end, h)
@@ -242,12 +250,19 @@ def _handover_bodies(scn: Scenario, reg: Registry, x_h, factor, arrival_s: float
         tk = float(t_all[k - 1])
         x = seg.propagate(x, tk - tp).at[3:].add(jnp.asarray(reg.p_nom[j0:j0 + 3]))
         tp = tk
-    xr0 = np.asarray(seg.propagate(x, arrival_s - tp) - seg.propagate(jnp.asarray(xa), arrival_s))      # relative state at the arrival
-    f = prox.force(ast, scn.t_end)
+    xa_arr = np.asarray(seg.propagate(jnp.asarray(xa), arrival_s))                                    # the body at the arrival
+    xr0 = np.asarray(seg.propagate(x, arrival_s - tp)) - xa_arr                                        # relative state at the arrival
     h0 = ast.step_s if ast.step_s else N.nominal_step(xr0[:3], xr0[3:], ast.gm_km3s2, ast.step_factor)
     h = N.grid_step(np.diff(np.concatenate([[arrival_s], mt, [scn.t_end]])), h0)
-    cache = N.propagate_arcs(f, xr0, theta, mt, dv, scn.t_end, h, t_start=arrival_s)
     cols = (s_dyn.start, s_dyn.start + 1) + tuple(j for j0, _ in post for j in range(j0, j0 + 3))
+    build = backend.proximity_cache()
+    if build is not None:                                                                       # didi (step G2); its last 6 columns are
+        cache = build(xr0, xa_arr, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h,      # the body's state at the arrival
+                      seconds_past_j2000(scn.start_epoch), t_start=arrival_s, name=sb.name)
+        return ([Chain(seg, s_h.start, impulses=pre, base=1, cache=0, cols=cols, arrive=0, base_cols=True), chains[1]],
+                np.concatenate([[arrival_s], np.asarray(t_all, float)]), (cache,))
+    f = prox.force(ast, scn.t_end)
+    cache = N.propagate_arcs(f, xr0, theta, mt, dv, scn.t_end, h, t_start=arrival_s)
     return ([Chain(seg, s_h.start, impulses=pre, base=1, cache=0, cols=cols, arrive=0), chains[1]],
             np.concatenate([[arrival_s], np.asarray(t_all, float)]), (cache,))
 
