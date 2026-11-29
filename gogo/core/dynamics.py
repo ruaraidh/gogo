@@ -102,43 +102,6 @@ def kepler_propagate(r0, v0, dt, mu, n_iter: int = 18, hyperbolic: bool = False)
     return r, fdot * r0 + gdot * v0
 
 
-def planet_state(t, el):
-    """A planet on a Kepler orbit about the Sun: heliocentric (r, v) in the ecliptic frame. `el` = [a, e, inc, node, varpi,
-    lam0, mu_sun] (angles in rad; varpi = node + argument of perihelion = longitude of perihelion; lam0 = mean longitude at t = 0)."""
-    a, e, inc, node, varpi, lam0, mu = el[0], el[1], el[2], el[3], el[4], el[5], el[6]
-    n = jnp.sqrt(mu / a ** 3)
-    M = jnp.mod(lam0 - varpi + n * t, 2.0 * jnp.pi)
-    E = jax.lax.fori_loop(0, 10, lambda _, E: E - (E - e * jnp.sin(E) - M) / (1.0 - e * jnp.cos(E)), M)
-    c, s = jnp.cos(E), jnp.sin(E)
-    q = jnp.sqrt(1.0 - e * e)
-    fac = a * n / (1.0 - e * c)
-    po, vo = jnp.stack([a * (c - e), a * q * s, 0.0 * s]), jnp.stack([-fac * s, fac * q * c, 0.0 * s])
-    w = varpi - node
-    Rz = lambda x: jnp.stack([jnp.stack([jnp.cos(x), -jnp.sin(x), 0.0 * x]), jnp.stack([jnp.sin(x), jnp.cos(x), 0.0 * x]),
-                              jnp.stack([0.0 * x, 0.0 * x, 1.0 + 0.0 * x])])
-    Rx = jnp.stack([jnp.array([1.0, 0.0, 0.0]) + 0.0 * inc, jnp.stack([0.0 * inc, jnp.cos(inc), -jnp.sin(inc)]),
-                    jnp.stack([0.0 * inc, jnp.sin(inc), jnp.cos(inc)])])
-    Q = Rz(node) @ Rx @ Rz(w)
-    return Q @ po, Q @ vo
-
-
-def earth_state(t, a, e, varpi, lam0, mu):
-    """Earth on a Kepler orbit in the ecliptic plane: heliocentric (r, v), ecliptic frame."""
-    n = jnp.sqrt(mu / a ** 3)
-    M = jnp.mod(lam0 - varpi + n * t, 2.0 * jnp.pi)
-    E = jax.lax.fori_loop(0, 10, lambda _, E: E - (E - e * jnp.sin(E) - M) / (1.0 - e * jnp.cos(E)), M)
-    c, s = jnp.cos(E), jnp.sin(E)
-    q = jnp.sqrt(1.0 - e * e)
-    fac = a * n / (1.0 - e * c)
-    xo, yo = a * (c - e), a * q * s
-    vxo, vyo = -fac * s, fac * q * c
-    cw, sw = jnp.cos(varpi), jnp.sin(varpi)
-    zero = 0.0 * xo
-    r = jnp.stack([cw * xo - sw * yo, sw * xo + cw * yo, zero])
-    v = jnp.stack([cw * vxo - sw * vyo, sw * vxo + cw * vyo, zero])
-    return r, v
-
-
 def ecliptic_from_equatorial(eps):
     """Rotation M with r_ecl = M r_eq (obliquity eps about the common x axis)."""
     c, s = jnp.cos(eps), jnp.sin(eps)

@@ -163,11 +163,8 @@ class SpacecraftSettings:
 
 @dataclass(frozen=True)
 class EarthSettings:
-    """Earth's heliocentric Kepler orbit (used when dynamics = 'kepler')."""
-    a_au: float = 1.0
-    e: float = 0.0167
-    varpi_deg: float = 102.9                # longitude of perihelion (ecliptic)
-    lam0_deg: float | None = None           # mean longitude at the start epoch; None: from the start epoch (Standish mean elements)
+    """The Earth's ecliptic axes. The Earth's orbit and rotation come from the scenario environment (didi's DE440 and Earth rotation,
+    `gogo.backends.environment`), not from settings."""
     obliquity_deg: float = _frames.OBLIQUITY_J2000_DEG      # J2000 mean obliquity, fixed: it defines the ecliptic axes (DBE-P ECLIPJ2000)
 
     def __post_init__(self):
@@ -399,16 +396,12 @@ class EventSettings:
         _check_arrival("streaming", self.latency_s)
 
 
-# Planets for flybys: heliocentric Kepler elements (J2000 mean elements, ecliptic frame; angles in degrees: inclination,
-# ascending node, longitude of perihelion, mean longitude at J2000), gravitational parameter [km^3/s^2], radius and
-# sphere-of-influence radius [km]. The planet's mean longitude follows from the scenario's start epoch (Standish rates in `gogo.epoch`); `FlybySettings.lam0_deg` overrides it.
+# Planets for flybys: the DBE-P name of the planet in the scenario environment (its heliocentric motion is DE440's; for Mars the kernel has the
+# Mars system barycentre), gravitational parameter [km^3/s^2], radius and sphere-of-influence radius [km].
 PLANETS = {
-    "venus": dict(a_au=0.72333566, e=0.00677672, inc_deg=3.39467605, node_deg=76.67984255, varpi_deg=131.60246718,
-                  lam0_deg=181.97909950, mu=324858.592, radius_km=6051.8, soi_km=616000.0),
-    "earth": dict(a_au=1.00000261, e=0.01671123, inc_deg=0.0, node_deg=0.0, varpi_deg=102.93768193,
-                  lam0_deg=100.46457166, mu=398600.4418, radius_km=6378.137, soi_km=925000.0),
-    "mars": dict(a_au=1.52371034, e=0.09339410, inc_deg=1.84969142, node_deg=49.55953891, varpi_deg=336.05637041,
-                 lam0_deg=355.44656795, mu=42828.375, radius_km=3396.19, soi_km=577000.0),
+    "venus": dict(frame="VENUS", mu=324858.592, radius_km=6051.8, soi_km=616000.0),
+    "earth": dict(frame="EARTH", mu=398600.4418, radius_km=6378.137, soi_km=925000.0),
+    "mars": dict(frame="BARY:MARS", mu=42828.375, radius_km=3396.19, soi_km=577000.0),
 }
 
 
@@ -424,7 +417,7 @@ class FlybySettings:
     planet) measured from the heliocentric velocity of the planet: azimuth in the planet's orbit plane, towards its outward radial
     direction (0: along its motion, 180: against it), elevation out of that plane.
     b_t_km, b_r_km: aim point in the B-plane (T = S x ecliptic north, R = S x T, S the incoming asymptote direction).
-    lam0_deg: mean longitude of the planet at the start epoch (None: from the date); for the Earth the Earth of the scenario is used."""
+    The planet's motion is DE440's (the scenario environment)."""
     planet: str = "venus"
     encounter_day: float = 60.0
     v_inf_kms: float = 5.0
@@ -433,7 +426,6 @@ class FlybySettings:
     b_t_km: float = 15000.0
     b_r_km: float = 0.0
     patch_radius_km: float | None = None
-    lam0_deg: float | None = None
 
 
 @dataclass(frozen=True)

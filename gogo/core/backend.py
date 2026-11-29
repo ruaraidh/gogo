@@ -50,18 +50,17 @@ _env_factory = None
 
 
 def register_environment(factory) -> None:
-    """Set the function (planet, earth, t_epoch) -> DBE-P environment of the models the geometry uses (the Earth's orbit and rotation, the flyby
-    planet), the same models as the back-ends'. The core holds no ephemeris or orientation model of its own."""
+    """Set the function () -> DBE-P environment of the models the geometry uses (the Earth's orbit and rotation, the planets), the same models as
+    the back-ends'. The core holds no ephemeris or orientation model of its own."""
     global _env_factory
     _env_factory = factory
 
 
-def environment(planet=None, earth=None, t_epoch: float = 0.0):
-    """The environment of the given models (`planet`, `earth`: element tuples or None; `t_epoch`: TDB s past J2000 they are referred to)."""
+def environment():
+    """The scenario environment (the registered factory's; gogo registers didi's DE440 and Earth rotation, `gogo/__init__.py`)."""
     if _env_factory is None:
         raise RuntimeError("no DBE-P environment factory is registered: import gogo (it registers gogo.backends)")
-    return _env_factory(None if planet is None else tuple(float(x) for x in planet), None if earth is None else tuple(float(x) for x in earth),
-                        float(t_epoch))
+    return _env_factory()
 
 
 # ------------------------------------------------------------------------------------------------- proximity operations (step G2)

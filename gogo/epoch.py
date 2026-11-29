@@ -1,24 +1,29 @@
-"""Epochs and the simple Earth models that depend on them.
+"""Epochs and time scales.
 
-A scenario starts at `start_epoch` (UTC) and ends at `end_epoch`; time inside the code is seconds since the start. Two things follow
-from the date and nothing else:
-
-* the **Earth rotation angle** (Greenwich mean sidereal time), from the IAU 1982 formula with UTC taken as UT1 (|UT1 - UTC| < 0.9 s,
-  i.e. at most 0.4 km at the Earth's surface; no precession, nutation or polar motion);
-* the **mean longitude** of the Earth (and of the planets of a flyby) on their heliocentric orbits, from the mean longitude at J2000 and
-  its linear rate (Standish's approximate elements, valid 1800-2050; UTC taken as TDB, which moves the Earth by about 2000 km).
+A scenario starts at `start_epoch` (UTC) and ends at `end_epoch`; time inside the code is seconds since the start. The back-ends and the
+scenario's environment (DE440, the Earth's rotation) take TDB seconds past J2000: `seconds_past_j2000` converts the start epoch, with the
+IERS leap seconds (TAI - UTC, held at 37 s after 2017), TT = TAI + 32.184 s and the two largest periodic terms of TDB - TT (about 30 us).
+The same constants are in didi (`didi.timescales`, which turns TDB back into UT1 = UTC for the Earth's rotation); `tests/test_epoch.py`
+checks that the two agree. `gmst_deg` (IAU 1982, UT1 = UTC) is for the description of a scenario and the start-epoch helper only: the
+geometry takes the Earth's rotation from the environment (`BODY:EARTH`).
 
 Epochs are given as ISO strings (`"2030-01-01T00:00:00"`) or `datetime`; a time zone is converted to UTC, none means UTC.
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime, timedelta, timezone
 
 J2000_JD = 2451545.0
 SIDEREAL_RATE_DEG_PER_DAY = 360.98564736629           # Earth rotation relative to the inertial frame [deg per solar day]
 
-# Mean longitude at J2000 and its rate [deg, deg per Julian century] (Standish, approximate positions of the planets; Earth: Earth-Moon barycentre)
-MEAN_LONGITUDE = {"venus": (181.97909950, 58517.81538729), "earth": (100.46457166, 35999.37244981), "mars": (355.44656795, 19140.30268499)}
+TT_MINUS_TAI_S = 32.184
+# (UTC date of the step, TAI - UTC from that date on [s]): IERS Bulletin C, the same table as didi.timescales.LEAP_SECONDS
+LEAP_SECONDS = (
+    ((1972, 1, 1), 10), ((1972, 7, 1), 11), ((1973, 1, 1), 12), ((1974, 1, 1), 13), ((1975, 1, 1), 14), ((1976, 1, 1), 15), ((1977, 1, 1), 16),
+    ((1978, 1, 1), 17), ((1979, 1, 1), 18), ((1980, 1, 1), 19), ((1981, 7, 1), 20), ((1982, 7, 1), 21), ((1983, 7, 1), 22), ((1985, 7, 1), 23),
+    ((1988, 1, 1), 24), ((1990, 1, 1), 25), ((1991, 1, 1), 26), ((1992, 7, 1), 27), ((1993, 7, 1), 28), ((1994, 7, 1), 29), ((1996, 1, 1), 30),
+    ((1997, 7, 1), 31), ((1999, 1, 1), 32), ((2006, 1, 1), 33), ((2009, 1, 1), 34), ((2012, 7, 1), 35), ((2015, 7, 1), 36), ((2017, 1, 1), 37))
 
 
 def parse_epoch(epoch) -> datetime:
@@ -52,10 +57,29 @@ def days_between(start, end) -> float:
     return (parse_epoch(end) - parse_epoch(start)).total_seconds() / 86400.0
 
 
-def seconds_past_j2000(epoch) -> float:
-    """Seconds of `epoch` past J2000 (JD 2451545.0), the time of the DBE-P back-ends. gogo takes UTC as TDB (see the module docstring), so this is
-    UTC seconds past J2000 until the time scales are separated (design/dbep-migration.md, step G3)."""
+def tai_minus_utc(epoch) -> float:
+    """TAI - UTC [s] at a UTC epoch (IERS leap seconds; the last value after 2017). Epochs before 1972 are refused (UTC had no whole-second steps)."""
+    dt = parse_epoch(epoch)
+    if dt < datetime(1972, 1, 1):
+        raise ValueError(f"epoch {format_epoch(epoch)} is before 1972: gogo's time scales start with the leap-second table (1972-01-01)")
+    return float(next(v for d, v in reversed(LEAP_SECONDS) if dt >= datetime(*d)))
+
+
+def tdb_minus_tt(tt_seconds: float) -> float:
+    """TDB - TT [s] at TT seconds past J2000: the two largest periodic terms (1.657 ms and 14 us, of the Earth's orbit)."""
+    g = math.radians(357.53 + 0.98560028 * tt_seconds / 86400.0)
+    return 0.001657 * math.sin(g) + 0.000014 * math.sin(2.0 * g)
+
+
+def utc_seconds_past_j2000(epoch) -> float:
+    """UTC seconds of `epoch` past 2000-01-01 12:00 UTC, 86400 s per day."""
     return (julian_date(epoch) - J2000_JD) * 86400.0
+
+
+def seconds_past_j2000(epoch) -> float:
+    """TDB seconds of the UTC `epoch` past J2000: the time of the DBE-P back-ends and of the scenario's environment."""
+    tt = utc_seconds_past_j2000(epoch) + tai_minus_utc(epoch) + TT_MINUS_TAI_S
+    return tt + tdb_minus_tt(tt)
 
 
 def julian_date(epoch) -> float:
@@ -76,11 +100,3 @@ def gmst_deg(epoch) -> float:
     d = julian_date(epoch) - J2000_JD
     T = d / 36525.0
     return (280.46061837 + SIDEREAL_RATE_DEG_PER_DAY * d + 0.000387933 * T ** 2 - T ** 3 / 38710000.0) % 360.0
-
-
-def mean_longitude_deg(body: str, epoch) -> float:
-    """Mean longitude [deg, 0 to 360) of 'venus', 'earth' or 'mars' on its heliocentric orbit at `epoch`."""
-    if body not in MEAN_LONGITUDE:
-        raise ValueError(f"no mean-longitude model for {body!r}; known: {list(MEAN_LONGITUDE)}")
-    l0, rate = MEAN_LONGITUDE[body]
-    return (l0 + rate * centuries_since_j2000(epoch)) % 360.0

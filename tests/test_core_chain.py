@@ -32,9 +32,8 @@ def explicit(isc, d, legacy, extra=(), noise=None, second_planet=None):
     (time, element) order. `second_planet`: (planet, t_enter, t_leave) adds a second encounter (nonsensical geometry, valid mathematics)."""
     name = next(iter(isc.trajectories))
     tr = isc.trajectories[name]
-    lam = legacy.flyby.lam0_deg
     seq = [(None, Arc("in", Kepler(central="sun", origin="sun", cartesian=tuple(float(x) for x in d.p0), axes="ecliptic"))),
-           (d.t_in, Patch("enter", at=seconds(d.t_in))), (None, Arc("flyby", Planetocentric(planet=legacy.flyby.planet, lam0_deg=lam))),
+           (d.t_in, Patch("enter", at=seconds(d.t_in))), (None, Arc("flyby", Planetocentric(planet=legacy.flyby.planet))),
            (d.t_out, Patch("leave", at=seconds(d.t_out))), (None, Arc("out", Kepler(central="sun")))]
     if second_planet is not None:
         pl, t0, t1 = second_planet
@@ -57,7 +56,7 @@ def splice(seq, extra):
             out += [e, arcs[k]]
         else:
             dyn = out[-1].dynamics
-            nxt = Arc(f"{out[-1].name}_{e.name}", Kepler(central="sun") if isinstance(dyn, Kepler) else Planetocentric(planet=dyn.planet, lam0_deg=dyn.lam0_deg))
+            nxt = Arc(f"{out[-1].name}_{e.name}", Kepler(central="sun") if isinstance(dyn, Kepler) else Planetocentric(planet=dyn.planet))
             out += [e, nxt]
     return out
 
@@ -118,7 +117,7 @@ def two_body_stm(x0, Psi0, mu, t0, t1):
 
 def chain_oracle(scn, t_query, n_man_params):
     ch, sp = scn.chain, scn.spacecraft[0]
-    planets = {pl: fb.planet_orbit(scn, pl, lam)[:2] for pl, lam in zip(ch.planets, ch.lam0_deg)}
+    planets = {pl: fb.planet_orbit(scn, pl)[:2] for pl in ch.planets}
     imp, col = [], 6
     for m in sp.manoeuvres:
         imp.append((m.time_days * DAY, col, np.asarray(m.dv_kms, float)))
@@ -262,11 +261,11 @@ def test_elements_are_in_time_order_and_inside_the_scenario():
 def test_a_bound_orbit_at_an_entry_patch_is_refused_with_the_numbers():
     """A spacecraft that drifts along with Venus (100,000 km away, 0.1 km/s) is bound to it: that is not a flyby."""
     isc, d, legacy = designed()
-    po, _, _, _ = fb.planet_orbit(legacy, "venus", legacy.flyby.lam0_deg)
+    po, _, _, _ = fb.planet_orbit(legacy, "venus")
     r, v = (np.asarray(x[0]) for x in po.state(np.array([0.0])))
     x0 = tuple(float(c) for c in np.concatenate([r + [1e5, 0, 0], v + [0, 0.1, 0]]))
     bad = replace(isc, trajectories={"spacecraft": Trajectory(
         Arc("in", Kepler(central="sun", origin="sun", cartesian=x0, axes="ecliptic")), Patch("enter", at=seconds(10.0)),
-        Arc("flyby", Planetocentric(planet="venus", lam0_deg=legacy.flyby.lam0_deg)), prior=isc.trajectories["spacecraft"].prior)})
+        Arc("flyby", Planetocentric(planet="venus")), prior=isc.trajectories["spacecraft"].prior)})
     with pytest.raises(ValueError, match=r"patch 'enter'.*bound to it.*escape speed"):
         compile_trajectory(bad.lowered())

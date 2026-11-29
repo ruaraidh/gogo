@@ -19,25 +19,23 @@ def build_model(scn: Scenario, body: int = 0):
 def transit_times(scn: Scenario, station_index: int, model=None) -> np.ndarray:
     """Meridian-transit times [s] of the nominal spacecraft at a station, from just before t = 0 to the end.
 
-    cruise: fixed right ascension, so one transit per sidereal day. kepler: the geocentric right
-    ascension drifts (Earth and spacecraft move), so each transit is solved by fixed-point iteration
-    t <- t + wrap(RA(t) - LST(t)) / Omega (RA changes by degrees per day, Omega by 360 deg per day)."""
+    The station's meridian turns with the Earth of the scenario environment (BODY:EARTH); the spacecraft's geocentric right ascension is fixed
+    ('cruise') or drifts ('kepler': the Earth and the spacecraft move). Every transit is solved by fixed-point iteration
+    t <- t + wrap(RA(t) - meridian(t)) / Omega (both in ICRF axes; RA changes by degrees per day, the meridian by 360 deg per day)."""
+    from .ephemeris import Station
+    from .epoch import seconds_past_j2000
     st = scn.stations[station_index]
-    lst0 = np.radians(scn.gmst_deg + st.lon_deg)
+    meridian = Station(0.0, np.radians(st.lon_deg), 1.0, seconds_past_j2000(scn.start_epoch)).right_ascension
     model = None if scn.spacecraft[0].dynamics == "cruise" else (build_model(scn) if model is None else model)
     ra0 = np.radians(right_ascension_deg(scn)) if model is None else float(model.right_ascension(np.array([0.0]))[0])   # a flyby designs its state
-    t0 = float(((ra0 - lst0) % TWO_PI) / ref.OMEGA_EARTH)
+    ra = (lambda t: np.full_like(t, ra0)) if model is None else model.right_ascension
+    t0 = float(((ra0 - meridian(np.array([0.0]))[0]) % TWO_PI) / ref.OMEGA_EARTH)
     n = int(np.ceil(scn.t_end / SIDEREAL_DAY)) + 2
-    if model is None:
-        return t0 + SIDEREAL_DAY * np.arange(n)
-    out = []
-    for k in range(n):
-        t = t0 + k * SIDEREAL_DAY
-        for _ in range(8):
-            d = model.right_ascension(np.array([t]))[0] - (lst0 + ref.OMEGA_EARTH * t)
-            t += ((d + np.pi) % TWO_PI - np.pi) / ref.OMEGA_EARTH
-        out.append(t)
-    return np.array(out)
+    t = t0 + SIDEREAL_DAY * np.arange(n)
+    for _ in range(8):
+        d = ra(t) - meridian(t)
+        t = t + ((d + np.pi) % TWO_PI - np.pi) / ref.OMEGA_EARTH
+    return t
 
 
 def first_transit(scn: Scenario, station_index: int) -> float:

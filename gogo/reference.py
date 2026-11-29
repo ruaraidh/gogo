@@ -3,9 +3,10 @@
 Two dynamics models share one interface:
 * `CruiseModel` (Phase 0): constant-velocity cruise, Earth centre fixed at the origin.
 * `KeplerModel` (Phase 1b): heliocentric Kepler arc propagated with scipy's DOP853 together with its
-  state transition matrix (variational equations), Earth on a Kepler orbit with obliquity.
-In both, ground stations sit on a rotating Earth and discrete samples are accumulated into normal
-equations (float64, or mpmath for ill-conditioned epochs).
+  state transition matrix (variational equations).
+The Earth, the planets and the ground stations (fixed in BODY:EARTH) come from the scenario environment (`gogo.ephemeris`, didi's DE440 and
+Earth rotation): what this module checks is the engine (chains, information form), not the ephemeris. Discrete samples are accumulated into
+normal equations (float64, or mpmath for ill-conditioned epochs).
 
 Units: km, s.  Parameters p = [r0 (3), v0 (3)] at t = 0, normalised as p = p_nom + S q with
 S = diag(prior sigma), so the prior information in q-space is the identity.
@@ -20,22 +21,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 OMEGA_EARTH = 7.2921159e-5  # rad/s
-
-
-@dataclass
-class Station:
-    lat: float          # rad
-    lon0: float = 0.0   # rad, east longitude at t = 0
-    radius: float = 6378.137  # km
-
-    def state(self, t):
-        t = np.atleast_1d(np.asarray(t, dtype=float))
-        ang = OMEGA_EARTH * t + self.lon0
-        c, s = np.cos(ang), np.sin(ang)
-        cl, sl = np.cos(self.lat), np.sin(self.lat)
-        r = self.radius * np.stack([cl * c, cl * s, sl * np.ones_like(t)], axis=-1)
-        v = self.radius * OMEGA_EARTH * np.stack([-cl * s, cl * c, np.zeros_like(t)], axis=-1)
-        return r, v
 
 
 def prior_matrix(model):
@@ -208,63 +193,6 @@ def secular_j2_states(p, t, mu=MU_EARTH, j2=J2_EARTH, req=R_EARTH):
     return np.concatenate([r, v], axis=1)
 
 
-@dataclass
-class EarthOrbit:
-    """Earth on a Kepler orbit in the ecliptic plane (simple model, heliocentric ecliptic frame)."""
-    a: float = AU
-    e: float = 0.0167
-    varpi: float = np.radians(102.9)     # longitude of perihelion [rad]
-    lam0: float = 0.0                    # mean longitude at the epoch t = 0 [rad]
-    mu: float = MU_SUN
-
-    def state(self, t):
-        t = np.atleast_1d(np.asarray(t, dtype=float))
-        n = np.sqrt(self.mu / self.a ** 3)
-        M = np.mod(self.lam0 - self.varpi + n * t, 2 * np.pi)
-        E = M.copy()
-        for _ in range(60):
-            E = E - (E - self.e * np.sin(E) - M) / (1 - self.e * np.cos(E))
-        c, s_ = np.cos(E), np.sin(E)
-        q = np.sqrt(1 - self.e ** 2)
-        fac = self.a * n / (1 - self.e * c)
-        xo, yo = self.a * (c - self.e), self.a * q * s_
-        vxo, vyo = -fac * s_, fac * q * c
-        cw, sw = np.cos(self.varpi), np.sin(self.varpi)
-        r = np.stack([cw * xo - sw * yo, sw * xo + cw * yo, np.zeros_like(xo)], axis=-1)
-        v = np.stack([cw * vxo - sw * vyo, sw * vxo + cw * vyo, np.zeros_like(xo)], axis=-1)
-        return r, v
-
-
-@dataclass
-class PlanetOrbit:
-    """A planet on a Kepler orbit about the Sun (heliocentric ecliptic frame, with inclination and node)."""
-    a: float
-    e: float
-    inc: float = 0.0
-    node: float = 0.0
-    varpi: float = 0.0                   # longitude of perihelion = node + argument of perihelion [rad]
-    lam0: float = 0.0                    # mean longitude at the epoch t = 0 [rad]
-    mu: float = MU_SUN
-
-    def state(self, t):
-        t = np.atleast_1d(np.asarray(t, dtype=float))
-        n = np.sqrt(self.mu / self.a ** 3)
-        M = np.mod(self.lam0 - self.varpi + n * t, 2 * np.pi)
-        E = M.copy()
-        for _ in range(60):
-            E = E - (E - self.e * np.sin(E) - M) / (1 - self.e * np.cos(E))
-        c, s_ = np.cos(E), np.sin(E)
-        q = np.sqrt(1 - self.e ** 2)
-        fac = self.a * n / (1 - self.e * c)
-        po = np.stack([self.a * (c - self.e), self.a * q * s_, np.zeros_like(E)], axis=-1)
-        vo = np.stack([-fac * s_, fac * q * c, np.zeros_like(E)], axis=-1)
-        w = self.varpi - self.node
-        Rz = lambda x: np.array([[np.cos(x), -np.sin(x), 0], [np.sin(x), np.cos(x), 0], [0, 0, 1.0]])
-        Rx = np.array([[1.0, 0, 0], [0, np.cos(self.inc), -np.sin(self.inc)], [0, np.sin(self.inc), np.cos(self.inc)]])
-        Q = Rz(self.node) @ Rx @ Rz(w)
-        return po @ Q.T, vo @ Q.T
-
-
 def ecliptic_from_equatorial(eps):
     """Matrix M with r_ecliptic = M r_equatorial (rotation about the common x axis by the obliquity)."""
     c, s = np.cos(eps), np.sin(eps)
@@ -286,17 +214,16 @@ def _kepler_rhs(t, y, mu):
 
 @dataclass
 class KeplerModel:
-    """Heliocentric Kepler arc (epoch state p, ecliptic frame) with Earth on a Kepler orbit.
+    """Heliocentric Kepler arc (epoch state p, ecliptic frame) with the Earth of the scenario environment.
 
     The arc and its STM come from scipy's DOP853 (rtol 1e-13): independent of the JAX universal-variable
-    solver it validates. Stations rotate with the Earth about the equatorial pole, which is tilted from
-    the ecliptic by `obliquity`; their inertial longitude at epoch (`Station.lon0`) is measured from the
-    common x axis (vernal equinox).
+    solver it validates. The stations' geocentric states are ICRF (`gogo.ephemeris.Station`), rotated to
+    the ecliptic axes by `obliquity` (the J2000 mean obliquity, gogo's ECLIPJ2000).
     """
     p_nom: np.ndarray                 # (6,) heliocentric ecliptic state at t = 0 [km, km/s]
     prior_sigma: np.ndarray           # (6,)
     stations: list = field(default_factory=list)
-    earth: EarthOrbit = field(default_factory=EarthOrbit)
+    earth: object = None                    # the Earth relative to the Sun, `state(t)` -> (r, v) ecliptic (`gogo.ephemeris.Body`)
     obliquity: float = np.radians(84381.448 / 3600.0)      # the J2000 mean obliquity (gogo.frames.OBLIQUITY_J2000_DEG)
     mu: float = MU_SUN
     t_max: float = 15 * 86400.0
@@ -381,7 +308,7 @@ class FlybyModel(KeplerModel):
     `t_in` to `t_out`, and the heliocentric arc again after `t_out`. The state is continuous across the patches (a
     translation by the planet state), so the state transition matrix is the chain of the three two-body ones. DOP853,
     independent of the JAX universal-variable solver."""
-    planet: PlanetOrbit = None
+    planet: object = None                   # the planet relative to the Sun, `state(t)` -> (r, v) ecliptic (`gogo.ephemeris.Body`)
     mu_planet: float = 0.0
     t_in: float = 0.0
     t_out: float = 0.0
@@ -820,9 +747,12 @@ def demo_model(n_stations=1):
     u = np.array([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
     r0 = 7.5e7 * u
     v0 = np.array([4.0, -6.0, 3.0])  # km/s
-    sts = [Station(lat=np.deg2rad(40.0), lon0=0.0),
-           Station(lat=np.deg2rad(-35.0), lon0=np.deg2rad(148.0)),
-           Station(lat=np.deg2rad(40.4), lon0=np.deg2rad(-4.2))][:n_stations]
+    from .ephemeris import Station
+    from .epoch import seconds_past_j2000
+    t0 = seconds_past_j2000("2030-01-01T00:00:00")
+    sts = [Station(np.deg2rad(40.0), 0.0, 6378.137, t0),
+           Station(np.deg2rad(-35.0), np.deg2rad(148.0), 6378.137, t0),
+           Station(np.deg2rad(40.4), np.deg2rad(-4.2), 6378.137, t0)][:n_stations]
     return CruiseModel(p_nom=np.concatenate([r0, v0]),
                        prior_sigma=np.array([1e3] * 3 + [1e-3] * 3),
                        stations=sts)

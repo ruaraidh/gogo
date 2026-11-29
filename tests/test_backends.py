@@ -9,14 +9,13 @@ import numpy as np
 import pytest
 
 import dbep
-from gogo.backends import GogoEnvironment, SegmentBackend, analytic_backend
-from gogo.core.dynamics import ecliptic_from_equatorial, kepler_iterations, planet_state
+from gogo.backends import SegmentBackend, analytic_backend, environment
+from gogo.core.dynamics import ecliptic_from_equatorial, kepler_iterations
 from gogo.core.trajectory import Cruise, Kepler, KeplerJ2, Planetocentric, transition
 from gogo.frames import OBLIQUITY_J2000_DEG
 
 T0 = 9.47e8                                   # TDB s past J2000: January 2030, where gogo's scenarios start
 MU_SUN, MU_EARTH, MU_VENUS = 1.32712440018e11, 398600.4418, 324858.592
-VENUS = (1.08209e8, 0.006772, 0.05925, 1.33832, 2.29568, 3.17614, MU_SUN)   # a, e, inc, node, varpi, lam0 [rad], mu_sun
 DV = {"dv": np.array([1e-3, -2e-3, 5e-4])}
 
 CASES = {
@@ -28,7 +27,7 @@ CASES = {
                   np.array([7000.0, 0.0, 0.0, 0.0, 5.3, 5.3]), 21600.0),
     "kepler_sun": (lambda: SegmentBackend(Kepler(MU_SUN, kepler_iterations(30 * 86400.0)), "SUN", differentiate=("gm:SUN",)),
                    np.array([1.4e8, 3.0e7, 1.0e6, -6.0, 28.0, 0.5]), 30 * 86400.0),
-    "planetocentric": (lambda: SegmentBackend(Planetocentric(MU_VENUS, 25, VENUS), "VENUS"),
+    "planetocentric": (lambda: SegmentBackend(Planetocentric(MU_VENUS, 25, "VENUS"), "VENUS"),
                        np.array([-60000.0, 15000.0, 2000.0, 5.0, -0.3, 0.1]), 6 * 3600.0),
 }
 
@@ -77,28 +76,26 @@ def test_dense_is_the_arc_at_each_epoch(case):
 
 
 def test_flyby_arc_converted_to_the_sun():
-    """Planetocentric arc requested heliocentric: Converted with gogo's planet model. The state equals gogo's own heliocentric state (planet-centred
-    state plus the planet's ecliptic offset), rotated to ICRF; the time terms of the moving planet pass the finite-difference check."""
-    t_ref = T0 - 10 * 86400.0
-    eph = GogoEnvironment({"VENUS": VENUS}, t_ref)
+    """Planetocentric arc requested heliocentric: Converted with the scenario environment (didi's DE440). The state equals gogo's own
+    heliocentric state (planet-centred state plus the planet's heliocentric ICRF offset from the environment); the time terms of the moving
+    planet pass the finite-difference check."""
+    env = environment()
     want = dbep.StateRequest((dbep.SliceRequest("r", centre="SUN", axes="ICRF"), dbep.SliceRequest("v", centre="SUN", axes="ICRF")))
-    b = analytic_backend(Planetocentric(MU_VENUS, 25, VENUS), "VENUS", state=want, ephemeris=eph)
+    b = analytic_backend(Planetocentric(MU_VENUS, 25, "VENUS"), "VENUS", state=want, ephemeris=env)
     dbep.check(dbep.Requires("orbital/1", level=2, state=want, dense=True), b.describe())
-    assert "gogo-kepler-planets" in b.describe().ephemeris
+    assert "de440" in b.describe().ephemeris
     zp = CASES["planetocentric"][1]                                    # planet-centred, ICRF
     dt = 6 * 3600.0
-    M = np.asarray(ecliptic_from_equatorial(np.radians(OBLIQUITY_J2000_DEG)))       # r_ecl = M r_icrf
-    rot = lambda x, R: np.concatenate([R @ x[:3], R @ x[3:]])
-    off = lambda t: np.concatenate([np.asarray(a) for a in planet_state(t - t_ref, jnp.asarray(VENUS))])     # ecliptic, heliocentric
-    z_sun = zp + rot(off(T0), M.T)                                     # heliocentric ICRF at the start
+    off = lambda t: np.asarray(env.pose(dbep.Frame("VENUS"), dbep.Frame("SUN"), t).offset)       # heliocentric ICRF
+    z_sun = zp + off(T0)
     res = b.step(z_sun, {}, T0, dt, {})
-    xp1 = np.asarray(Planetocentric(MU_VENUS, 25, VENUS).propagate(jnp.asarray(zp), dt))     # planet-centred ICRF at the end
-    expect = xp1 + rot(off(T0 + dt), M.T)
+    xp1 = np.asarray(Planetocentric(MU_VENUS, 25, "VENUS").propagate(jnp.asarray(zp), dt))     # planet-centred ICRF at the end
+    expect = xp1 + off(T0 + dt)
     assert np.max(np.abs(np.asarray(res.z) - expect)) < 1e-6           # km, at 1e8 km
     # Finite-difference steps for this case. The converted step recovers a 6e4 km planet-centred state from two 1.1e8 km heliocentric ones, so
-    # rounding of about 1e-8 km is amplified by the hyperbola. Measured (error against step): z 1.7e-5 / 1.7e-7 / 6.4e-6 for 0.1 / 0.01 / 1e-4
-    # (dbep's default, 1e-6 of the heliocentric slice, is 110 km and leaves the linear range); dt 4.1e-5 / 2.1e-7 / 2.2e-10 and t 7.5e-8 /
-    # 2.7e-8 / 2.7e-6 for 1e-3 / 0.1 / 1 s. The steps below sit at the bottom of those curves.
+    # rounding of about 1e-8 km is amplified by the hyperbola. Measured with gogo's former planet model (error against step): z 1.7e-5 / 1.7e-7 /
+    # 6.4e-6 for 0.1 / 0.01 / 1e-4 (dbep's default, 1e-6 of the heliocentric slice, is 110 km and leaves the linear range); dt 4.1e-5 / 2.1e-7 /
+    # 2.2e-10 and t 7.5e-8 / 2.7e-8 / 2.7e-6 for 1e-3 / 0.1 / 1 s. The steps below sit at the bottom of those curves.
     errs = dbep.check_step_jacobians(b, z_sun, DV, T0, dt, {}, h={"default": 1e-6, "z": 1e-2}, h_time=0.1)
     assert max(errs.values()) < 1e-6
     assert np.max(np.abs(np.asarray(res.J["t"]))) > 1e-3               # the moving centre makes the time block non-zero (native: zero)
@@ -111,7 +108,7 @@ def test_refusals():
         analytic_backend(seg, "EARTH", state=dbep.StateRequest((dbep.SliceRequest("r", centre="SUN"),)))
     with pytest.raises(dbep.DBEPUnsupported):                          # a centre the ephemeris does not have
         analytic_backend(seg, "EARTH", state=dbep.StateRequest((dbep.SliceRequest("r", centre="MARS"), dbep.SliceRequest("v", centre="MARS"))),
-                         ephemeris=GogoEnvironment({"VENUS": VENUS}))
+                         ephemeris=environment())                 # didi's kernel has BARY:MARS, not MARS
     for sl in ((dbep.SliceRequest("r", axes="ECLIPJ2000"),), (dbep.SliceRequest("v", unit="m/s"),), (dbep.SliceRequest("m"),)):
         with pytest.raises(dbep.DBEPUnsupported):
             SegmentBackend(seg, "EARTH", state=dbep.StateRequest(sl))
@@ -126,43 +123,55 @@ def test_results_leave_jit():
     assert np.allclose(np.asarray(out.z), np.asarray(b.step(z, DV, T0, 3600.0, {}).z), rtol=1e-14, atol=0)
 
 
-def test_gogo_environment_passes_the_environment_checks():
-    """gogo's planet model as a DBE-P 0.9 environment: composition, inverse, velocities against finite differences (dbep.check_environment);
-    the Sun is the SSB; an unknown body is refused; the Earth equals gogo's ecliptic Earth rotated with gogo's obliquity.
-    gogo's obliquity is dbep's (the J2000 value 84381.448", which defines ECLIPJ2000): one rotation for gogo and its back-ends."""
-    earth = (1.495978707e8, 0.0167, np.radians(102.9), np.radians(100.0), MU_SUN)
-    env = GogoEnvironment({"VENUS": VENUS}, T0 - 10 * 86400.0, earth=earth)
-    frames = [dbep.Frame("SSB"), dbep.Frame("VENUS", "ECLIPJ2000"), dbep.Frame("EARTH"), dbep.Frame("SUN", "ECLIPJ2000")]
+def test_the_scenario_environment_is_didis_one_instance():
+    """The core's environment factory gives didi's DidiEnvironment (DE440, the Earth's rotation angle and IAU 1976 precession), one instance,
+    passing dbep's environment checks on the frames gogo reads (composition, inverse, velocities against finite differences); gogo's ecliptic
+    obliquity is dbep's ECLIPJ2000 (84381.448")."""
+    from gogo.core import backend
+    env = backend.environment()
+    assert env is backend.environment() is environment() and env.id == "de440+pck00011+era-p76"
+    frames = [dbep.Frame("SSB"), dbep.Frame("VENUS", "ECLIPJ2000"), dbep.Frame("EARTH"), dbep.Frame("SUN", "ECLIPJ2000"),
+              dbep.Frame("EARTH", "BODY:EARTH"), dbep.Frame("BARY:MARS")]
     dbep.check_environment(env, frames, T0)
-    assert np.max(np.abs(np.asarray(env.pose(dbep.Frame("SUN"), dbep.Frame("SSB"), T0).offset))) == 0.0
-    with pytest.raises(KeyError):
-        env.pose(dbep.Frame("MARS"), dbep.Frame("SUN"), T0)
     assert abs(dbep.OBLIQUITY_J2000 - np.radians(OBLIQUITY_J2000_DEG)) < 1e-16
-    from gogo.core.dynamics import earth_state
-    r, v = earth_state(T0 - (T0 - 10 * 86400.0), *earth)
-    M = np.asarray(ecliptic_from_equatorial(np.radians(OBLIQUITY_J2000_DEG))).T                   # r_icrf = M r_ecl
-    got = np.asarray(env.pose(dbep.Frame("EARTH"), dbep.Frame("SUN"), T0).offset)
-    assert np.max(np.abs(got - np.concatenate([M @ np.asarray(r), M @ np.asarray(v)]))) < 1e-6
+
+
+def _lieske(T):
+    a = np.pi / 648000.0
+    return ((2306.2181 + (0.30188 + 0.017998 * T) * T) * T * a, (2306.2181 + (1.09468 + 0.018203 * T) * T) * T * a,
+            (2004.3109 - (0.42665 + 0.041833 * T) * T) * T * a)
+
+
+def _r3(x):
+    return np.array([[np.cos(x), np.sin(x), 0.0], [-np.sin(x), np.cos(x), 0.0], [0.0, 0.0, 1.0]])
+
+
+def _r2(x):
+    return np.array([[np.cos(x), 0.0, -np.sin(x)], [0.0, 1.0, 0.0], [np.sin(x), 0.0, np.cos(x)]])
 
 
 def test_geometry_takes_its_models_from_the_environment():
-    """The core's geometry (stations, Earth, flyby planet) comes from the scenario's DBE-P environment (BODY:EARTH, EARTH, PLANET) and equals
-    gogo's closed forms: the station on the rotating Earth (`station_state`) and the Earth's and the planet's Kepler orbits rotated to ICRF.
-    Times go through TDB seconds past J2000 (about 1.2e-7 s resolution in 2030), so the agreement is to that rounding."""
+    """The core's geometry (stations, Earth, flyby planet) comes from the scenario environment (BODY:EARTH, EARTH, VENUS). The stations are checked
+    against an independent closed form: geographic longitude and latitude rotated by GMST (gogo's IAU 1982 formula from the UTC epoch) and the
+    IAU 1976 precession, x_icrf = P^T R3(-GMST) x_fixed, which is didi's model up to the two GMST expressions (0.3 arcsec, 10 m at the surface).
+    The Earth and the planet equal the environment's offsets."""
+    from gogo import epoch as E
     from gogo.core import backend
-    from gogo.core.dynamics import earth_state
-    from gogo.core.geometry import Geometry, station_state
-    t_epoch = 9.47e8
-    earth = (1.495978707e8, 0.0167, np.radians(102.9), np.radians(100.0), MU_SUN)
-    env = backend.environment(VENUS, earth, t_epoch)
-    g = Geometry([0.7, -0.5], [0.3, 2.0], [6378.137, 6371.0], env=env, t_epoch=t_epoch, kind="kepler", has_planet=True)
-    M = np.asarray(ecliptic_from_equatorial(np.radians(OBLIQUITY_J2000_DEG))).T
+    from gogo.core.geometry import Geometry
+    start = "2030-01-01T00:00:00"
+    t_epoch = E.seconds_past_j2000(start)
+    env = backend.environment()
+    lat, lon, rad = np.array([0.7, -0.5]), np.array([0.3, 2.0]), np.array([6378.137, 6371.0])
+    g = Geometry(lat, lon, rad, env=env, t_epoch=t_epoch, kind="kepler", planet="VENUS")
     for t in (0.0, 3600.0, 5.3e5):
         lc = g.link_context(jnp.asarray(t), 0, 1)
-        re, ve = (M @ np.asarray(a) for a in earth_state(t, *earth))
-        for st, (r, v) in ((0, (lc.rs1, lc.vs1)), (1, (lc.rs2, lc.vs2))):
-            rs, vs = (np.asarray(a) for a in station_state(t, g.lat[st], g.lon0[st], g.radius[st]))
-            assert np.max(np.abs(np.asarray(r) - (re + rs))) < 1e-5 and np.max(np.abs(np.asarray(v) - (ve + vs))) < 1e-9
-        rp, vp = (M @ np.asarray(a) for a in planet_state(t, jnp.asarray(VENUS)))
-        assert np.max(np.abs(np.asarray(lc.rt) - rp)) < 1e-5 and np.max(np.abs(np.asarray(lc.vt) - vp)) < 1e-9
-    assert backend.environment(VENUS, earth, t_epoch) is env                       # one instance per set of models: compiled code is shared
+        e = np.asarray(env.pose(dbep.Frame("EARTH"), dbep.Frame("SUN"), t_epoch + t).offset)
+        gmst = np.radians(E.gmst_deg(E.add_days(start, t / 86400.0)))
+        zeta, z, theta = _lieske((t_epoch + t) / (36525.0 * 86400.0))
+        M = (_r3(gmst) @ _r3(-z) @ _r2(theta) @ _r3(-zeta)).T                       # Earth-fixed -> ICRF
+        for st, r in ((0, lc.rs1), (1, lc.rs2)):
+            xf = rad[st] * np.array([np.cos(lat[st]) * np.cos(lon[st]), np.cos(lat[st]) * np.sin(lon[st]), np.sin(lat[st])])
+            assert np.max(np.abs(np.asarray(r) - (e[:3] + M @ xf))) < 0.02
+        assert np.linalg.norm(np.asarray(lc.vs1) - e[3:]) == pytest.approx(7.2921e-5 * rad[0] * np.cos(lat[0]), rel=1e-3)
+        p = np.asarray(env.pose(dbep.Frame("VENUS"), dbep.Frame("SUN"), t_epoch + t).offset)
+        assert np.max(np.abs(np.asarray(lc.rt) - p[:3])) < 1e-6 and np.max(np.abs(np.asarray(lc.vt) - p[3:])) < 1e-12

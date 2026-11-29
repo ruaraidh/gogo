@@ -66,14 +66,14 @@ class KeplerJ2:
 @dataclass(frozen=True)
 class Planetocentric:
     """The planetocentric arc of a patched-conic flyby: hyperbolic two-body motion about the planet (`mu` [km^3/s^2]), the state in
-    planet-centred ICRF axes. `planet` is the Kepler orbit of the planet, (a, e, inc, node, varpi, lam0, mu_sun) as a tuple (gogo's planet
-    model: ecliptic elements); `offset(t)`, the heliocentric ICRF state of the planet, comes from the scenario's environment (`backend.environment`,
-    DBE-P 0.9: the same model the planet-centred back-end is converted with) and turns the planetocentric state into the heliocentric one. The
-    planet does not depend on the parameters (nominal ephemeris), so the offset changes no sensitivity."""
+    planet-centred ICRF axes. `planet` is the planet's DBE-P name ("VENUS", "EARTH", "BARY:MARS"); `offset(t)`, its heliocentric ICRF state, comes
+    from the scenario environment (`backend.environment`, DBE-P 0.9: the same model the planet-centred back-end is converted with) and turns the
+    planetocentric state into the heliocentric one. The planet does not depend on the parameters (nominal ephemeris), so the offset changes no
+    sensitivity."""
     mu: float
     n_iter: int
-    planet: tuple
-    epoch: float = 0.0        # TDB s past J2000 at which the planet's mean longitude is `lam0` (the scenario start, where `offset(0)` is evaluated)
+    planet: str
+    epoch: float = 0.0        # TDB s past J2000 of the scenario start (`offset(0)`)
 
     def propagate(self, x, dt):
         r, v = kepler_propagate(x[:3], x[3:], dt, self.mu, self.n_iter, True)
@@ -83,8 +83,7 @@ class Planetocentric:
         """Heliocentric ICRF state of the planet at `t` [s after the scenario start]."""
         import dbep
         from . import backend
-        env = backend.environment(self.planet, None, self.epoch)
-        return env.pose(dbep.Frame("PLANET"), dbep.Frame("SUN"), self.epoch + jnp.asarray(t, float)).offset
+        return backend.environment().pose(dbep.Frame(self.planet), dbep.Frame("SUN"), self.epoch + jnp.asarray(t, float)).offset
 
 
 def _offset(segment, t):

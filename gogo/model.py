@@ -1,4 +1,5 @@
-"""Model construction: the reference-solver model (nominal state, prior, stations, Earth orbit) of a scenario."""
+"""Model construction: the reference-solver model (nominal state, prior, stations, Earth orbit) of a scenario. The Earth, the planets and the
+stations come from the scenario environment (`gogo.ephemeris`), the one the core uses."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -13,27 +14,33 @@ from . import frames as _frames
 
 def epoch_for_first_transit(sc: SpacecraftSettings, station: StationSettings, hours: float, date: str = "2030-01-01") -> str:
     """Start epoch (UTC ISO string, within the day `date`) at which the first meridian transit at `station` happens `hours` after the
-    epoch (handy to keep the first pass away from t = 0). The Earth rotation follows from the epoch; use the result as `Scenario.start_epoch`.
+    epoch (handy to keep the first pass away from t = 0). The Earth rotation is the scenario environment's; use the result as `Scenario.start_epoch`.
     The spacecraft is taken at its geocentric right ascension at the start of the day (exact for 'cruise', a good start for 'kepler')."""
     from . import epoch as E
     from types import SimpleNamespace
     ra = right_ascension_deg(SimpleNamespace(earth=EarthSettings(), start_epoch=date, small_body=None, proximity=False), sc)
-    target = (ra - station.lon_deg - np.degrees(ref.OMEGA_EARTH) * hours * HOUR) % 360.0      # GMST needed at the epoch [deg]
+    from .ephemeris import Station
+    target = (ra - np.degrees(ref.OMEGA_EARTH) * hours * HOUR) % 360.0                      # right ascension of the station's meridian at the epoch [deg]
     day0 = E.format_epoch(E.parse_epoch(date).replace(hour=0, minute=0, second=0, microsecond=0))
-    frac = ((target - E.gmst_deg(day0)) % 360.0) / E.SIDEREAL_RATE_DEG_PER_DAY               # fraction of the day after 00:00 UTC
+    meridian0 = np.degrees(Station(0.0, np.radians(station.lon_deg), 1.0, E.seconds_past_j2000(day0)).right_ascension(0.0)[0])   # at 00:00 UTC
+    frac = ((target - meridian0) % 360.0) / E.SIDEREAL_RATE_DEG_PER_DAY                    # fraction of the day after 00:00 UTC
     return E.add_days(day0, frac)
 
 
 # ------------------------------------------------------------------------ model and passes
-def _earth_orbit(scn: Scenario) -> ref.EarthOrbit:
-    e = scn.earth
-    return ref.EarthOrbit(a=e.a_au * ref.AU, e=e.e, varpi=np.radians(e.varpi_deg), lam0=np.radians(earth_lam0_deg(scn)))
+def _earth_orbit(scn: Scenario):
+    """The Earth relative to the Sun from the scenario environment (`gogo.ephemeris.Body`: `state(t)` in ecliptic axes, t after the start)."""
+    from .ephemeris import Body
+    from .epoch import seconds_past_j2000
+    return Body("EARTH", seconds_past_j2000(scn.start_epoch))
 
 
-def earth_lam0_deg(scn: Scenario) -> float:
-    """Mean longitude of the Earth at the start epoch [deg]: `EarthSettings.lam0_deg` if given, else from the date."""
-    from . import epoch as E
-    return E.mean_longitude_deg("earth", scn.start_epoch) if scn.earth.lam0_deg is None else scn.earth.lam0_deg
+def _stations(scn: Scenario):
+    """The scenario's stations, fixed in BODY:EARTH of the scenario environment (`gogo.ephemeris.Station`)."""
+    from .ephemeris import Station
+    from .epoch import seconds_past_j2000
+    t0 = seconds_past_j2000(scn.start_epoch)
+    return [Station(np.radians(s.lat_deg), np.radians(s.lon_deg), s.radius_km, t0) for s in scn.stations]
 
 
 def _prior_factor(sc: SpacecraftSettings, p_nom, mu):
@@ -106,9 +113,7 @@ def build_model(scn: Scenario):
         r_geo, v_geo = x0[:3], x0[3:]
     else:
         r_geo = v_geo = np.zeros(3)                           # the flyby design computes the state
-    stations = [ref.Station(lat=np.radians(s.lat_deg),
-                            lon0=np.radians(scn.gmst_deg + s.lon_deg),
-                            radius=s.radius_km) for s in scn.stations]
+    stations = _stations(scn)
     if sc.dynamics == "cruise":
         p_nom = np.concatenate([r_geo, v_geo])
         return ref.CruiseModel(p_nom=p_nom, prior_sigma=_prior_factor(sc, p_nom, None), stations=stations)
