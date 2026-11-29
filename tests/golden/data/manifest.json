@@ -58,7 +58,7 @@
      3
     ]
    },
-   "seconds": 11.9
+   "seconds": 13.2
   },
   "cruise_accel_noise": {
    "extras": [],
@@ -87,7 +87,7 @@
      6
     ]
    },
-   "seconds": 10.3
+   "seconds": 6.9
   },
   "cruise_events": {
    "extras": [
@@ -140,13 +140,13 @@
      6
     ]
    },
-   "seconds": 11.1
+   "seconds": 13.1
   },
   "flyby": {
    "extras": [
     "bplane"
    ],
-   "family": "closed",
+   "family": "flyby",
    "keys": {
     "bplane.R": [
      3
@@ -188,15 +188,13 @@
      6
     ]
    },
-   "seconds": 55.2
+   "seconds": 39.9
   },
   "formation": {
-   "engine": "core",
    "extras": [
     "dropout"
    ],
    "family": "closed",
-   "jax": "0.12.1",
    "keys": {
     "dropout.baseline": [
      5
@@ -243,10 +241,7 @@
      12
     ]
    },
-   "note": "re-recorded 2026-11-27: dropout.single[0] (first link pass dropped, nearly unobservable) drifted 2.7e-6 relative from the legacy record; all other values within 1e-9",
-   "numpy": "2.5.5",
-   "scipy": "1.18.1",
-   "seconds": 10.3
+   "seconds": 16.5
   },
   "geo": {
    "extras": [
@@ -299,7 +294,7 @@
      6
     ]
    },
-   "seconds": 18.5
+   "seconds": 15.3
   },
   "geo_j2": {
    "extras": [],
@@ -328,7 +323,7 @@
      6
     ]
    },
-   "seconds": 20.9
+   "seconds": 14.9
   },
   "geo_manoeuvre": {
    "extras": [],
@@ -357,7 +352,7 @@
      6
     ]
    },
-   "seconds": 47.0
+   "seconds": 14.5
   },
   "kepler": {
    "extras": [
@@ -417,7 +412,7 @@
      3
     ]
    },
-   "seconds": 12.9
+   "seconds": 21.0
   },
   "kepler_manoeuvre": {
    "extras": [
@@ -454,7 +449,7 @@
      3
     ]
    },
-   "seconds": 11.1
+   "seconds": 18.1
   },
   "proximity": {
    "extras": [
@@ -507,7 +502,7 @@
      12
     ]
    },
-   "seconds": 12.9
+   "seconds": 19.5
   },
   "proximity_manoeuvres": {
    "extras": [],
@@ -536,7 +531,7 @@
      12
     ]
    },
-   "seconds": 13.5
+   "seconds": 19.0
   },
   "shared_bias": {
    "extras": [],
@@ -565,7 +560,7 @@
      6
     ]
    },
-   "seconds": 6.0
+   "seconds": 6.7
   }
  },
  "engine": "core",
