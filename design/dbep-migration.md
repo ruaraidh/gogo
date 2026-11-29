@@ -58,13 +58,13 @@ differences of the whole pipeline (as in `dbep/examples/example_oscillator.py`),
 
 **G2. Proximity on didi** (needs didi steps 1 to 4). The proximity families (the spacecraft relative to a small body on a heliocentric
 orbit, GM and SRP estimated, manoeuvres, the handover from a heliocentric cruise) use didi with the small body as an integrated body and
-the spacecraft state requested relative to it. *Done when:* `dbep.check` passes at model construction, the proximity golden cases agree
-with the record to a tolerance stated and explained in the step note (the force models differ: didi has third bodies and DE440, the legacy
-cache has neither), and the benchmark (cost per scenario, memory of `dense(partials=True)`, compile time) is in `docs/performance.md`.
+the spacecraft state requested relative to it. *Done when:* `dbep.check` passes at model construction, the proximity motion and its
+sensitivities agree with an independent integration of the same forces, the proximity golden cases are re-recorded with a one-line reason (the
+force models differ: didi has third bodies and DE440, the legacy cache has neither) and how far they moved is in the step note, and the benchmark (cost per scenario, memory of `dense(partials=True)`, compile time) is in `docs/performance.md`.
 
 **G3. Time scale and ephemeris.** UTC to TDB at the boundary; gogo's own planet and Earth positions (Standish elements) compared with
 didi's DE440 where a scenario uses both. *Done when:* the differences are measured and documented per golden family, the golden cases that
-change are re-recorded one at a time with the reason, and `core/numeric.py`, `_dop853.py` and their tests are removed (or kept as a frozen
+change are re-recorded in one commit with a one-line reason per family, and `core/numeric.py`, `_dop853.py` and their tests are removed (or kept as a frozen
 oracle if the user asks).
 
 **G4. Latency, manoeuvre times, process noise.** Ground latency (a delay per observation), manoeuvre and boundary epochs as estimated or
@@ -151,7 +151,9 @@ orientation model is an open DBE-P question (didi already has IAU models with th
 
 ## Acceptance for every step
 
-- the golden tests agree to the tolerance written in the step note (G0 and G1: the existing family tolerances);
+- the golden tests hold at the existing family tolerances where the maths is unchanged (a refactor); where the physics changes on purpose the affected
+  cases are re-recorded with a one-line reason and the step's correctness is shown by independent checks (2026-11-29: the golden numbers are a
+  record, not a validation);
 - `dbep.check` passes at model construction;
 - no gogo code converts a state returned by a back-end or differentiates through an integrator; conversions of user inputs and of reported
   covariances stay in `gogo/frames.py`;
