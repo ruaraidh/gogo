@@ -149,6 +149,23 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   `tests/test_smallbody.py` in 78 s (didi computes every Jacobian block per step and dense output recomputes the nodes), remembered per
   scenario. The legacy path (`core/numeric.py`) stays, used only when no builder is registered, until G3.
 
+- **G3, part 1 (2026-11-29): DE440, didi's Earth rotation and TDB.** One model of the planets and of the Earth's rotation, didi's: the scenario
+  environment is `DidiEnvironment` (`gogo/backends/environment.py`, registered as the core's factory, one instance), read by the core's
+  geometry, the planetocentric arcs (by DBE-P name: VENUS, EARTH, BARY:MARS; `Planetocentric.planet` is that name), and, outside the core,
+  through `gogo/ephemeris.py` (`Body`, `Station`), by the flyby design, the reference solver, the schedule and the frames of the user's
+  inputs. Removed: gogo's planet model (`planet_state`, `earth_state`, `GogoEnvironment`, the Standish mean longitudes), the Earth-orbit fields
+  of `EarthSettings`, `FlybySettings.lam0_deg` and `Planetocentric(lam0_deg=)`, the reference module's `Station`, `EarthOrbit`, `PlanetOrbit`.
+  Stations sit at their geographic longitude in BODY:EARTH; a transit is when the spacecraft's ICRF right ascension equals the station's
+  zenith's. The start epoch is converted from UTC to TDB (`gogo.epoch.seconds_past_j2000`: the IERS leap seconds, TT = TAI + 32.184 s, TDB -
+  TT; the table is didi's too, `tests/test_epoch.py` checks the round trip).
+  didi's Earth rotation was replaced first (ruaraidh/didi#10): the IAU polynomials it had were 0.3 deg off GMST at J2000 and 0.9 deg in 2040
+  (90 km at a station in 2030); it is now the Earth rotation angle at UT1 = UTC and the IAU 1976 precession, checked against SOFA's test values.
+  The new geometry test checks the stations against an independent closed form (GMST 1982 and the Lieske precession) to 20 m.
+  Physics change (intended), all golden cases re-recorded in one commit; largest change of the sigmas / pass times: cruise families 0.4-1.0% /
+  0.2% (the stations), Earth orbiter 1.4-1.5% / 0, Kepler 1.1% / 0.2% (DE440's Earth), formation 2.5%, flyby 2.4% / 0.8% (B-plane covariance
+  1.0%: Venus and the Earth from DE440), proximity 1.6% / 0.2%. Next (part 2): the legacy integrator (`core/numeric.py`, `_dop853.py`) and
+  the proximity design's use of it.
+
 ## Acceptance for every step
 
 - the golden tests hold at the existing family tolerances where the maths is unchanged (a refactor); where the physics changes on purpose the affected
