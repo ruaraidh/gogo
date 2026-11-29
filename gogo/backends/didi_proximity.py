@@ -1,10 +1,10 @@
 """Proximity operations on didi (design/dbep-migration.md, step G2): the cached relative arc of a spacecraft near a small body, built from
-didi's DBE-P back-end `BodyAdapter` instead of gogo's own integrator (`core/numeric.py`).
+didi's DBE-P back-end `BodyAdapter` (gogo has no integrator of its own since step G3).
 
     cache = proximity_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch)
-    numeric.interpolate(cache, t)          # the relative state and its sensitivities, as gogo's chain reads them
+    arc_cache.interpolate(cache, t)          # the relative state and its sensitivities, as gogo's chain reads them
 
-The cache has the layout of `core.numeric.Trajectory` (arcs between impulses, quintic Hermite nodes), so the chain reads it as before; its
+The cache has the layout of `core.arc_cache.Trajectory` (arcs between impulses, quintic Hermite nodes), so the chain reads it as before; its
 sensitivity columns are [relative state at the start (6), GM, Cr, the impulses (3 each), the small body's state at the start (6)]. The last
 six are new: with didi's forces the relative motion depends on the small body's state (the Sun's tide and the Sun's direction for the radiation
 pressure), which gogo's integrator ignored.
@@ -35,7 +35,7 @@ import functools
 import jax.numpy as jnp
 import numpy as np
 
-from ..core import numeric as N
+from ..core import arc_cache as N
 
 DELTA = 60.0          # s: the spacing of the one-sided differences of dense values
 H_MAX = 21600.0       # s: didi's integration step is the cache's grid step divided by ceil(h / H_MAX)
@@ -46,9 +46,11 @@ _D2 = np.array([35.0, -104.0, 114.0, -56.0, 11.0]) / 12.0
 
 
 @functools.lru_cache(maxsize=8)
-def _adapter(name: str, gm: float, step_s: float):
+def _adapter(name: str, step_s: float):
+    """didi's back-end for a small body `name` and an integration step: one per (body, step), compiled once. The body's GM is the parameter
+    gm:<BODY> of every step (its value here is only the descriptor's default), so a design's continuation in GM reuses the adapter."""
     from didi.dbep_bodies import BodyAdapter, IntegratedBody
-    body = IntegratedBody(name, central="sun", gm=float(gm))
+    body = IntegratedBody(name, central="sun", gm=1.0)
     return BodyAdapter(body, float(step_s), third_bodies=("sun",), srp=True)
 
 
@@ -68,20 +70,20 @@ def proximity_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epo
 
 
 def build_cache(xr, xa, gm, cr, area_to_mass, man_t, man_dv, t_end, h, t_epoch, t_start: float = 0.0, name: str = "smallbody"):
-    """The cached relative arc (`core.numeric.Trajectory`, with arcs) from didi. `xr` (6) the spacecraft relative to the small body and `xa`
+    """The cached relative arc (`core.arc_cache.Trajectory`, with arcs) from didi. `xr` (6) the spacecraft relative to the small body and `xa`
     (6) the small body relative to the Sun at `t_start` [s after the scenario start], ICRF; `gm` [km^3/s^2], `cr`, `area_to_mass` [m^2/kg];
-    impulses `man_dv` (M, 3) [km/s] at `man_t` (M,) [s]; grid step `h` [s] (the impulse times and `t_end` lie on the grid, `core.numeric.grid_step`);
+    impulses `man_dv` (M, 3) [km/s] at `man_t` (M,) [s]; grid step `h` [s] (the impulse times and `t_end` lie on the grid, `core.arc_cache.grid_step`);
     `t_epoch` the scenario start [TDB s past J2000]."""
     man_t = np.asarray(man_t, float).reshape(-1)
     man_dv = np.asarray(man_dv, float).reshape(-1, 3)
     b = np.concatenate([[t_start], man_t, [t_end]])
     n = np.rint(np.diff(b) / h).astype(int)
     if np.any(n < 1) or np.any(np.abs(np.diff(b) - n * h) > 1e-6 * h):
-        raise ValueError("impulse times and the end of the arc must be multiples of the step h (see core.numeric.grid_step)")
+        raise ValueError("impulse times and the end of the arc must be multiples of the step h (see core.arc_cache.grid_step)")
     M = len(man_t)
     m = 6 + 2 + 3 * M + 6
     sub = max(1, int(np.ceil(float(h) / H_MAX)))
-    ad = _adapter(name.lower(), float(gm), float(h) / sub)
+    ad = _adapter(name.lower(), float(h) / sub)
     B = ad.describe().state[0].centre                                        # the DBE-P name of the small body
     s_cr = float(area_to_mass) * 1e-6                                        # d cr_a_m / d Cr
     p = {f"gm:{B}": float(gm), "cr_a_m": float(cr) * s_cr}

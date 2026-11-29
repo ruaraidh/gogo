@@ -69,7 +69,7 @@ _proximity_factory = None
 
 def register_proximity(factory) -> None:
     """Set the function that builds the cached relative arc of proximity operations from a DBE-P back-end (gogo registers didi's,
-    `gogo.backends.didi_proximity.proximity_cache`). Without one the core integrates with its own legacy model (`core/numeric.py`)."""
+    `gogo.backends.didi_proximity.proximity_cache`). The core has no integrator: proximity operations need one."""
     global _proximity_factory
     _proximity_factory = factory
 

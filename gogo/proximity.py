@@ -1,5 +1,5 @@
-"""Proximity operations around a small body (asteroid): spacecraft relative to the body on the numerical backend, body on an
-uncertain heliocentric Kepler orbit, GM and Cr estimated.
+"""Proximity operations around a small body (asteroid): spacecraft relative to the body on didi's integrated-body back-end, body on an
+uncertain heliocentric orbit, GM and Cr estimated.
 
 Structure (see `docs/principles/proximity.md`):
 
@@ -7,16 +7,16 @@ Structure (see `docs/principles/proximity.md`):
   so the existing machinery applies unchanged: ground range/Doppler of body 0, inter-body links `LinkSettings("spacecraft", "asteroid")` (lidar
   range = `range_sigma_km`, optical bearing to the body centre = `angle_sigma_rad`, range rate), relative knowledge
   `Evolution.relative("asteroid", "spacecraft")`, correlations, Monte Carlo of dropouts, optimiser...
-* parameters p = [relative epoch state (6), GM, Cr, body epoch state (6), shared-bias slots]. The relative arc (point-mass
-  gravity of the body + cannonball SRP, Sun direction from the nominal orbit of the body) is integrated once with the sensitivities to its epoch
-  state, GM and Cr (`gogo.core.numeric`) and cached; the body arc is the closed-form Kepler propagation (autodiff STM).
+* parameters p = [relative epoch state (6), GM, Cr, body epoch state (6), shared-bias slots]. The relative arc (didi's forces: the body's point
+  mass, the Sun as a third body, cannonball SRP; the small body on its heliocentric orbit) is built once by the registered DBE-P back-end with
+  the sensitivities to its epoch state, GM, Cr, the impulses and the body's epoch state (`gogo.backends.didi_proximity`) and cached
+  (`gogo.core.arc_cache`); the body arc in the chain is the closed-form Kepler propagation (autodiff STM).
   Heliocentric spacecraft state = body state + relative state, so ground tracking sees both and the optical/lidar data only
   the relative one: they separate the two.
-* The solar tide on the relative motion (Sun as third body) is not included; the Sun direction of the SRP follows the nominal
-  orbit of the body (its uncertainty does not enter the force).
 
-A proximity `Scenario` (`small_body=`, spacecraft with `dynamics='proximity'`) compiles in `gogo.core.compile` (a cached numeric arc for the relative motion
-and a Kepler arc for the body); its nominal geometry is the core's own (`gogo.core.nominal`).
+A proximity `Scenario` (`small_body=`, spacecraft with `dynamics='proximity'`) compiles in `gogo.core.compile` (a cached arc for the relative motion
+and a Kepler arc for the body); its nominal geometry is the core's own (`gogo.core.nominal`). The design of arc sequences (`design_sequence`,
+`arc_sequence`) targets with the same back-end, so a design and the scenario built from it see the same forces.
 """
 from __future__ import annotations
 
@@ -67,7 +67,6 @@ class AsteroidSettings:
     step_s: float | None = None             # fixed integration step [s] (e.g. for flyby sequences); overrides step_factor
 
 
-SRP_1AU = 4.56e-6          # N/m^2: solar radiation pressure at 1 AU (flux 1361 W/m^2 / c)
 
 
 def _elements_state(el, mu):
@@ -165,38 +164,6 @@ def geometry_scenario(scn: Scenario) -> Scenario:
     kw = dict(dynamics="kepler", cartesian=tuple(float(c) for c in x), kepler=None, keprad=None, origin="sun", axes="ecliptic",
               prior_sigma=(1.0, 1e-6), prior_elements_sigma=None, prior_covariance=None, srp=None)
     return replace(scn, small_body=None, spacecraft=(replace(sp, **kw), replace(sp, name=sb.name, manoeuvres=(), **kw)))
-
-
-_FORCES = {}
-
-
-def force(ast: AsteroidSettings, t_end: float):
-    """Relative-motion force model (one object per (settings, t_end), so that the compiled propagation is reused between scenarios that differ only in tracking, links, priors or manoeuvres)"""
-    try:
-        key = (ast, float(t_end))
-        hash(key)
-    except TypeError:                                       # covariance arrays are not hashable: no cache
-        return _force(ast, t_end)
-    if key not in _FORCES:
-        _FORCES[key] = _force(ast, t_end)
-    return _FORCES[key]
-
-
-def _force(ast: AsteroidSettings, t_end: float):
-    """Relative-motion force model, theta = [GM, Cr]: point-mass gravity of the body and cannonball SRP away from the Sun (the
-    direction and the distance from the nominal orbit of the body plus the relative position)."""
-    from .core import numeric as N
-    from .core.dynamics import kepler_propagate, kepler_iterations
-    xa = body_state(ast)
-    ra0, va0, n_it = jnp.asarray(xa[:3]), jnp.asarray(xa[3:]), kepler_iterations(t_end)
-    k = ast.area_to_mass_m2kg * SRP_1AU * 1e-3 * ref.AU ** 2         # km/s^2 km^2: a = Cr k / d^2 (d in km)
-
-    def acc(t, r, v, th):
-        r_sun, _ = kepler_propagate(ra0, va0, t, ref.MU_SUN, n_it)
-        rs = r_sun + r
-        d2 = jnp.sum(rs * rs)
-        return -th[0] * r / jnp.sum(r * r) ** 1.5 + th[1] * k * rs / d2 ** 1.5
-    return N.Force(acc, ("GM", "Cr"))
 
 
 def _factor(prior_cov, elements_sigma, pos, vel, p_nom, mu):
@@ -311,16 +278,28 @@ class Design(dict):
         return tuple(out)
 
 
+T_EPOCH_DESIGN = 946728069.184           # TDB s past J2000 of 2030-01-01T00:00:00 UTC: inside DE440; the design's forces do not depend on it
+
+
 def design_sequence(small_body, spacecraft, waypoints, durations_days, h_target: float | None = None,
-                    continuation=(0.0, 0.25, 0.5, 0.75, 1.0), tol_km: float = 1e-9, max_iter: int = 25, u0=None):
+                    continuation=(0.0, 0.25, 0.5, 0.75, 1.0), tol_km: float = 1e-9, max_iter: int = 25, u0=None,
+                    t_epoch: float = T_EPOCH_DESIGN):
     """Chain of arcs through the relative waypoints W_0..W_n (n+1, 3) [km, ecliptic axes parallel, relative to the body] at the times
     t_j = sum of `durations_days` (n,), the arc j taking the spacecraft from W_{j-1} to W_j under the full force model (body gravity
     with the nominal GM plus SRP). The velocity at the start and the manoeuvre at every waypoint but the last are found by Newton's
     method on the position conditions, with the exact Jacobian from the sensitivities of the cache; a continuation in GM (default
     0, 0.25 ... 1 times the nominal value) keeps the iteration on the intended branch when the arcs are strongly bent.
 
-    Returns a dict: `x0` (6) relative epoch state, `man_t` (n-1) [s], `man_dv` (n-1, 3) [km/s], `t_end` [s], `h` [s], `traj`."""
-    from .core import numeric as N
+    Returns a dict: `x0` (6) relative epoch state, `man_t` (n-1) [s], `man_dv` (n-1, 3) [km/s], `t_end` [s], `h` [s], `traj`.
+
+    The arcs come from the registered proximity back-end (didi's forces, `gogo.backends.didi_proximity`): the cache of each Newton step is
+    the scenario's. `t_epoch` [TDB s past J2000] is the epoch of the sequence's start; the forces depend on the states only (the Sun and the
+    small body are in the state), so it only needs to lie inside the ephemeris coverage."""
+    from .core import arc_cache as A
+    from .core import backend
+    build = backend.proximity_cache()
+    if build is None:
+        raise RuntimeError("no proximity builder is registered: import gogo (it registers gogo.backends.didi_proximity)")
     ast = asteroid_view(small_body, _craft(spacecraft))
     W = np.asarray(waypoints, float)
     T = np.asarray(durations_days, float) * DAY
@@ -330,11 +309,11 @@ def design_sequence(small_body, spacecraft, waypoints, durations_days, h_target:
     t_b = np.concatenate([[0.0], np.cumsum(T)])
     t_end = float(t_b[-1])
     man_t = t_b[1:-1]
-    f = force(ast, t_end)
+    xa = body_state(ast)
     theta0 = np.array([ast.gm_km3s2, ast.cr])
     if h_target is None:
-        h_target = N.nominal_step(np.array([2.0, 0.0, 0.0]), np.array([0.0, 6e-5, 0.0]), ast.gm_km3s2, ast.step_factor)
-    h = N.grid_step(np.diff(t_b), h_target)
+        h_target = A.nominal_step(np.array([2.0, 0.0, 0.0]), np.array([0.0, 6e-5, 0.0]), ast.gm_km3s2, ast.step_factor)
+    h = A.grid_step(np.diff(t_b), h_target)
     u = np.zeros(3 * n)                                           # [v0, dv_1 .. dv_{n-1}]
     leg = [(W[j + 1] - W[j]) / T[j] for j in range(n)]
     u[:3] = leg[0]
@@ -346,10 +325,10 @@ def design_sequence(small_body, spacecraft, waypoints, durations_days, h_target:
 
     def residual(u, theta, jac=False):
         x0 = np.concatenate([W[0], u[:3]])
-        traj = N.propagate_arcs(f, x0, theta, man_t, u[3:].reshape(M, 3), t_end, h)
+        traj = build(x0, xa, theta[0], theta[1], ast.area_to_mass_m2kg, man_t, u[3:].reshape(M, 3), t_end, h, t_epoch, name=small_body.name)
         res, J = np.zeros(3 * n), np.zeros((3 * n, 3 * n))
         for j in range(1, n + 1):
-            x, Psi = N.interpolate(traj, t_b[j])
+            x, Psi = A.interpolate(traj, t_b[j])
             Psi = np.asarray(Psi)
             res[3 * (j - 1):3 * j] = np.asarray(x)[:3] - W[j]
             J[3 * (j - 1):3 * j, 0:3] = Psi[:3, 3:6]
@@ -382,12 +361,12 @@ def design_sequence(small_body, spacecraft, waypoints, durations_days, h_target:
 def closest_approach(design, arc: int, n: int = 4000):
     """(distance to the body centre [km], time [s]) at the closest approach of arc `arc` (0-based) of a designed sequence."""
     import jax
-    from .core import numeric as N
+    from .core import arc_cache as A
     tr = design["traj"]
     t0 = float(tr.t0[arc]) if tr.t0 is not None else 0.0
     t1 = float(tr.t0[arc + 1]) if tr.t0 is not None and arc + 1 < len(tr.t0) else design["t_end"]
     ts = jnp.linspace(t0, t1 - 1e-6 * (t1 - t0), n)
-    r = np.asarray(jax.vmap(lambda t: N.interpolate(tr, t)[0][:3])(ts))
+    r = np.asarray(jax.vmap(lambda t: A.interpolate(tr, t)[0][:3])(ts))
     d = np.linalg.norm(r, axis=1)
     k = int(np.argmin(d))
     return float(d[k]), float(ts[k])
@@ -480,8 +459,8 @@ def arc_sequence(small_body, spacecraft, waypoints, durations_days, closest_km: 
 
 def _position(design, t):
     """Relative position [km] (ecliptic axes) of a designed sequence at time t."""
-    from .core import numeric as N
-    return N.interpolate(design["traj"], t)[0][:3]
+    from .core import arc_cache as A
+    return A.interpolate(design["traj"], t)[0][:3]
 
 
 def manoeuvre_settings(design, execution_error):

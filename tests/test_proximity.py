@@ -11,7 +11,7 @@ from gogo import reference as ref, scenario as sc, proximity as X
 from core_api import eng
 from core_api import E
 from gogo.core import dynamics as D
-from gogo.core import numeric as N
+from gogo.core import arc_cache as N
 from gogo.settings import StationSettings, TrackingSettings, LinkSettings, AccelerationNoiseSettings
 from gogo.proximity import AsteroidSettings
 

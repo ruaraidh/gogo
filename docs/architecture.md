@@ -46,7 +46,6 @@ differentiable). **Outside it** the code is ordinary numpy and Python: settings,
 | | [`gogo/core/dynamics.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/dynamics.py) | Differentiable closed-form dynamics: universal-variable Kepler (elliptic and hyperbolic), secular J2, Earth and planet ephemerides, frame rotations. |
 | | [`gogo/core/observables.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py) | The observable registry: `h(link, x)` plus its dimension. Range, Doppler, delta-DOR, angles, onboard target angles, inter-body range, rate and angles. |
 | | [`gogo/core/analysis.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/analysis.py) | What-if analysis on compressed passes: dropouts (exact enumeration and Monte Carlo), marginal values, greedy order, schedule gradients, noise scaling, window sweeps. |
-| | [`gogo/core/numeric.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/numeric.py) | Numerical propagation backend: RK8 grid cache with state, STM and dynamic-parameter sensitivities, Hermite interpolation. |
 | | [`gogo/proximity.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/proximity.py) | Proximity operations around a small body: `SmallBodySettings` and proximity spacecraft (`geometry_scenario`, `asteroid_view`), relative-motion force (gravity + SRP), the 12-state proximity model, GM and Cr knowledge, manoeuvre sequences and their design (`design_sequence`, `arc_sequence`; the `Design` result hands over `state` and `manoeuvres`). |
 | | [`gogo/core/`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/__init__.py) | The core engine, the default since the redesign (`design/`): `params.py` (parameter registry), `trajectory.py` (segments, impulses, the chain and its sensitivity), `compile.py` (Scenario to model and sources; manoeuvres and accelerations as impulses; proximity operations and handover on cached numeric arcs), `geometry.py` (stations, Earth and flyby planet from the scenario's DBE-P environment, `backend.environment`), `observables.py`, `sources.py` (passes and events with the arrival rule), `information.py` (rows, QR, knowledge, evolution, delay sweep), `evolution.py` (`engine="core"`), `analysis.py` (dropouts, ranking, Monte Carlo, gradients, sweeps), `bplane.py` (flyby metrics on the chain: the flyby is a chain with patches, with impulses inside the hyperbola). See [The redesigned core](principles/core.md). |
 | | `gogo/core/backend.py` | The core's side of DBE-P (migration step G1): the factory of back-ends (registered by `gogo/__init__.py`), `dbep.check` of each, and `arc_transition`, the state and transition matrix of an arc that `trajectory.py` composes. The core imports `dbep`, never `gogo.backends`. |
@@ -130,7 +129,7 @@ state, the prior factor and the stations.
 p = \big[\;\underbrace{x_1,\dots,x_N}_{6N\ \text{epoch states}},\;\underbrace{\Delta v_1,\dots,\Delta v_M}_{3M\ \text{manoeuvres and random accelerations}},\;\underbrace{b_1,\dots}_{\text{shared-bias slots}}\;\big]
 \]
 
-and `n = len(p)`. With the numerical backend the layout is `[x0 (6), dynamic parameters θ (k), shared-bias slots]` for one body. This
+and `n = len(p)`. In proximity operations the layout is `[relative state (6), GM, C_r, small body's state (6), impulses (3 each), shared-bias slots]`. This
 layout is built in [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L417-446); the dimension `n` is the width of every row block in the engine.
 
 ---
@@ -343,32 +342,24 @@ Mission design from \(v_\infty\), approach direction and B-plane aim: [`design`]
 
 *References.* The B-plane: Kizner (1961). Patched conics: Battin (1999).
 
-### 6.13 Numerical propagation backend
+### 6.13 Cached arcs from a numerical back-end
 
-Where no closed form exists (full J2, SRP, a small body, the restricted three-body problem) the trajectory is **integrated once and cached**. A fixed-step 12-stage RK8
-(Dormand-Prince coefficients, [`_rk8_step`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/numeric.py#L79-84)) integrates the state \(x\) together with the sensitivities \(\Psi=\partial x/\partial[x_0,\theta]\) to the epoch state and to the \(k\) estimated dynamic parameters
-\(\theta\) (GM, SRP scale, ...):
-
-\[
-\dot\Psi=\frac{\partial F}{\partial x}\,\Psi+\Big[\,0\;\Big|\;\frac{\partial F}{\partial\theta}\Big],
-\]
-
-with both Jacobians from forward-mode autodiff of the acceleration ([`_aug_rhs`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/numeric.py#L69-76); a new force is just a differentiable `acc(t, r, v, theta)`, [`Force`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/numeric.py#L38-42)).
-The value and the first two time derivatives are stored at every node, so the state at any time is a **quintic Hermite** interpolant ([`_hermite5`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/numeric.py#L143-147)). The engine then
+Where no closed form exists (a small body's gravity with solar radiation pressure and the Sun's tide) the arc comes from a numerical DBE-P back-end,
+didi's integrated-body back-end, and is **cached**: `gogo/backends/didi_proximity.py` chains didi's `step` Jacobians across blocks and impulses and
+reads the nodes from `dense(partials=True)`, so gogo composes what the back-end returns and never differentiates through its integrator (gogo's own
+integrator was removed in migration step G3). The value and the first two time derivatives are stored at every node, so the state at any time is a
+**quintic Hermite** interpolant ([`core/arc_cache.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/arc_cache.py)). The engine then
 evaluates \(x(t)=x_\text{nom}(t)+\Psi(t)\,(p-p_\text{nom})\), linear in the parameters with the exact derivative, which is what covariance analysis needs. The cache does not depend on
-the schedule, so every layout, observable and what-if reuses it. Build: `numeric_from_model`; nonlinear check: `nonlinearity`. Details and limits: [Numerical backend](principles/numeric.md).
-
-*References.* Hairer, Nørsett & Wanner (1993) for DOP853 and the Dormand-Prince formulas; Montenbruck & Gill (2000) for the variational equations.
+the schedule, so every layout, observable and what-if reuses it. Details: [Cached arcs](principles/numeric.md).
 
 ### 6.13b Proximity operations around a small body
 
 For a spacecraft around an asteroid the engine carries **two bodies**, the spacecraft and the small body, with the 12-state $[x_{sc},x_{ast}]$ heliocentric
 (`Model.proximity`, built by [`model_from_asteroid`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/proximity.py)). The body is a closed-form Kepler arc with an uncertain epoch state;
-the spacecraft is an arc *relative* to the body on the numerical backend (point-mass gravity with GM estimated plus cannonball solar radiation pressure with the scale
+the spacecraft is an arc *relative* to the body from didi (point-mass gravity with GM estimated, the Sun's tide, cannonball solar radiation pressure with the scale
 $C_r$ estimated), so $x_{sc}=x_{ast}+x_{rel}$. Ground range and Doppler see the sum of the two states; lidar range, range rate and
 optical angles to the body centre are ordinary inter-body links (`Pass(between=("probe", "asteroid"), ...)`) and see only the relative state, which is how the two are separated.
-The solar tide on the relative motion is not included. Manoeuvres of the spacecraft are supported: the relative arc becomes a sequence of arcs
-(`numeric.propagate_arcs`), the execution error of each manoeuvre adds three columns to the cache and three parameters after $C_r$, and `design_sequence` shoot a chain of arcs through given waypoints. Details: [Proximity operations](principles/proximity.md); example: [Apophis flyby sequence](examples/apophis_flyby_demo.md).
+Manoeuvres of the spacecraft are supported: the relative arc becomes a sequence of arcs (impulses as didi's `dv` control), the execution error of each manoeuvre adds three columns to the cache and three parameters after $C_r$, and `design_sequence` shoot a chain of arcs through given waypoints. Details: [Proximity operations](principles/proximity.md); example: [Apophis flyby sequence](examples/apophis_flyby_demo.md).
 
 ### 6.14 Schedule optimisation
 
@@ -393,7 +384,7 @@ Every fast result is checked against an **independent slow** one ([Validation](v
 | gradients against finite differences | `tests/test_fast.py`, `tests/test_phase3.py`, `tests/test_profile.py`, `tests/test_nuisance.py`, `tests/test_observables.py`, `tests/test_flyby.py` (and others) |
 | short-pass and long-pass limits, positivity | `tests/test_nuisance.py` |
 | a user observable registered from a test (the extension contract) | `tests/test_observables.py` |
-| numerical backend against closed form and DOP853 | `tests/test_numeric.py` |
+| the cached-arc reader (Hermite, arcs, grid step) | `tests/test_arc_cache.py` |
 | proximity model against an independent DOP853 integration, observables and priors | `tests/test_proximity.py` |
 | arcs joined by manoeuvres: state and manoeuvre-size sensitivities against an independent DOP853, chain-of-arcs design, arbitrary Sun-frame waypoint sequences, parameter layout | `tests/test_proximity_arcs.py` |
 | settings reference complete and current; guide code blocks run | `tests/test_settings_docs.py`, `tests/test_guide_code.py` |
