@@ -163,7 +163,9 @@ orientation model is an open DBE-P question (didi already has IAU models with th
   The new geometry test checks the stations against an independent closed form (GMST 1982 and the Lieske precession) to 20 m.
   Physics change (intended), all golden cases re-recorded in one commit; largest change of the sigmas / pass times: cruise families 0.4-1.0% /
   0.2% (the stations), Earth orbiter 1.4-1.5% / 0, Kepler 1.1% / 0.2% (DE440's Earth), formation 2.5%, flyby 2.4% / 0.8% (B-plane covariance
-  1.0%: Venus and the Earth from DE440), proximity 1.6% / 0.2%. Next (part 2): the legacy integrator (`core/numeric.py`, `_dop853.py`) and
+  1.0%: Venus and the Earth from DE440), proximity 1.6% / 0.2%. Speed (`docs/performance.md`): a station transform through didi's
+  BODY:EARTH costs 0.6 us per epoch (didi's quaternion was put in closed form for it, 2.2 times faster); the pass windows are now remembered per
+  scenario; warm evolution cruise 4.3 -> 7.0 ms, Earth orbiter 52.5 -> 5.6 ms, Kepler 74.3 -> 16.6 ms, flyby 183 -> 27 ms. Next (part 2): the legacy integrator (`core/numeric.py`, `_dop853.py`) and
   the proximity design's use of it.
 
 ## Acceptance for every step
