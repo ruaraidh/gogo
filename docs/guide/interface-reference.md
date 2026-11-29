@@ -127,7 +127,7 @@ The change of the central body between two arcs, at the time `at`: from a helioc
 
 ### `Impulse`
 
-An impulsive velocity change `dv_kms` [km/s] in `axes` ('equatorial' | 'ecliptic'), at the time `at`, whose execution error is ESTIMATED: the data after it must recover `error_kms` per axis [km/s] and `gain_error` (a fraction of |dv|) along the burn.
+An impulsive velocity change `dv_kms` [km/s] in `axes` ('equatorial' | 'ecliptic'), at the time `at`, whose execution error is ESTIMATED: the data after it must recover `error_kms` per axis [km/s] and `gain_error` (a fraction of |dv|) along the burn, and with `time_error` (a `Duration`, 1-sigma) the error of the time at which it happens (the burn early or late).
 
 | field | default |
 |---|---|
@@ -137,6 +137,7 @@ An impulsive velocity change `dv_kms` [km/s] in `axes` ('equatorial' | 'ecliptic
 | `error_kms` | |
 | `axes` | |
 | `gain_error` | `0.0` |
+| `time_error` | `None` |
 
 ### `AccelNoise`
 

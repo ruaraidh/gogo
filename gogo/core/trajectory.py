@@ -120,7 +120,11 @@ class Chain:
     A **patched chain** (flyby) lists its boundaries in `bounds`, in time order: (j0, k) is an impulse as in `impulses` and (None, k) a
     **patch**, the change of central body at the fixed epoch `t_imp[k]`; `segments` gives the segment of every arc (one more than boundaries).
     A patch changes the frame offset of the state (`Planetocentric.offset`) and nothing else: the state is shifted by the difference of the
-    offsets, the sensitivity of the start of the next arc is Phi @ Psi of the previous one. `impulses` then repeats the impulses of `bounds`."""
+    offsets, the sensitivity of the start of the next arc is Phi @ Psi of the previous one. `impulses` then repeats the impulses of `bounds`.
+
+    `epochs` gives the impulses whose execution time is a parameter (the time error jt, nominal 0): moving the boundary T_k composes by DBE-P
+    section 12, rule 7 (J["dt"] of the arc that ends at T_k, J["t"] - J["dt"] of the arc that starts there, at its end and at every epoch
+    inside it). Not for the impulses inside a cached relative arc."""
     segment: object = None
     i0: int = 0
     impulses: tuple = ()
@@ -132,6 +136,7 @@ class Chain:
                               # whose relative motion depends on the base body, as didi's does: design/dbep-migration.md, step G2)
     bounds: tuple = ()
     segments: tuple = ()
+    epochs: tuple = ()        # ((k, jt), ...): the impulse at t_imp[k] happens at t_imp[k] + p[jt] (an execution-time error, DBE-P rule 7)
 
     def boundary_list(self):
         """The boundaries of a plain chain in time order, as (first parameter of the impulse or None for a patch, index into `t_imp`)."""
@@ -204,10 +209,20 @@ class Trajectory:
         psi = jnp.zeros((6, n)).at[:, ch.i0:ch.i0 + 6].set(jnp.eye(6))
         ts, xs, ps, tp = [jnp.zeros(())], [x], [psi], jnp.zeros(())
         segs = ch.arc_segments()
+        eps, j_start = dict(ch.epochs), None                     # j_start: the time-error parameter of the impulse that starts this arc
         for a, (j0, k) in enumerate(ch.boundary_list()):
             tk = self.t_imp[k]
-            x, Phi = backend.arc_transition(segs[a], x, self.t_epoch + tp, tk - tp)        # every arc's back-end: heliocentric in and out
-            psi = Phi @ psi
+            if not ch.epochs:
+                x, Phi = backend.arc_transition(segs[a], x, self.t_epoch + tp, tk - tp)    # every arc's back-end: heliocentric in and out
+                psi = Phi @ psi
+            else:                                                # DBE-P section 12, rule 7: the arc's start moves with T_(k-1), its end with T_k
+                x, Phi, Jt, Jdt = backend.arc_transition_epochs(segs[a], x, self.t_epoch + tp, tk - tp)
+                psi = Phi @ psi
+                if j_start is not None:
+                    psi = psi.at[:, j_start].add(Jt - Jdt)
+                j_start = eps.get(k)
+                if j_start is not None:
+                    psi = psi.at[:, j_start].add(Jdt)
             if j0 is not None:
                 x = x.at[3:].add(p[j0:j0 + 3])
                 psi = psi.at[3:, j0:j0 + 3].add(jnp.eye(3))
@@ -231,8 +246,15 @@ class Trajectory:
     def _chain_at(self, ch, arc, t):
         ta, xa, pa = arc
         i = jnp.sum(t >= ta[1:]).astype(jnp.int32)               # the arc that contains t
-        x, Phi = Trajectory._switch(ch, i, lambda sg: backend.arc_transition(sg, xa[i], self.t_epoch + ta[i], t - ta[i]))
-        return x, Phi @ pa[i]
+        if not ch.epochs:
+            x, Phi = Trajectory._switch(ch, i, lambda sg: backend.arc_transition(sg, xa[i], self.t_epoch + ta[i], t - ta[i]))
+            return x, Phi @ pa[i]
+        x, Phi, Jt, Jdt = Trajectory._switch(ch, i, lambda sg: backend.arc_transition_epochs(sg, xa[i], self.t_epoch + ta[i], t - ta[i]))
+        eps = dict(ch.epochs)                                    # rule 7 inside the arc: + J["t"] - J["dt"] in the column of the impulse that
+        je = jnp.asarray([-1] + [eps.get(k, -1) for _, k in ch.boundary_list()], jnp.int32)      # starts it (moving it shortens the arc)
+        n = pa.shape[-1]
+        col = (jnp.arange(n) == je[i]).astype(Phi.dtype)
+        return x, Phi @ pa[i] + jnp.outer(Jt - Jdt, col)
 
     def arcs(self, p=None):
         """For every body (tuple): (t_arc (m+1,), x_arc (m+1, 6), psi_arc (m+1, 6, n)): start time, nominal start state and sensitivity
@@ -287,8 +309,9 @@ class Trajectory:
         x, tp, xa, ta = p[ch.i0:ch.i0 + 6], jnp.zeros(()), [], []
         xa.append(x), ta.append(tp)
         segs = ch.arc_segments()
+        eps = dict(ch.epochs)
         for a, (j0, k) in enumerate(ch.boundary_list()):
-            tk = self.t_imp[k]
+            tk = self.t_imp[k] + (p[eps[k]] if k in eps else 0.0)            # an execution-time error moves the impulse
             x = segs[a].propagate(x, tk - tp)
             if segs[a + 1] is not segs[a]:
                 x = x + _offset(segs[a], tk) - _offset(segs[a + 1], tk)

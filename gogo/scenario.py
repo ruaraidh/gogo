@@ -286,6 +286,8 @@ def state_covariance(scn: Scenario, t: float, body: str | None = None, relative_
 def _reference_limits(scn: Scenario) -> None:
     if any(a.correlation_hours is not None for a in scn.accel_noise):
         raise NotImplementedError("the reference solver models independent accelerations only: correlated accelerations (correlation_hours) are evaluated by the core engine")
+    if any(m.error.sigma_time_s for m in scn.manoeuvres):
+        raise NotImplementedError("the reference solver models manoeuvres at fixed times: manoeuvre time errors (sigma_time_s) are evaluated by the core engine")
     if any(a.axes == "rtn" for a in scn.accel_noise):
         raise NotImplementedError("the reference solver models inertial accelerations only: accelerations in RTN axes (axes='rtn') are evaluated by the core engine")
 
@@ -419,7 +421,7 @@ def describe(scn: Scenario) -> str:
         lines.append(f"Body {i}       {b.name}: offset {tuple(float(f'{c:.4g}') for c in dx[:3])} km, {tuple(float(f'{c:.4g}') for c in dx[3:])} km/s from the spacecraft; prior "
                      f"{_prior_text(b)}")
     for mn in scn.manoeuvres:
-        g = f" + {mn.error.sigma_gain:.1%} gain" if mn.error.sigma_gain else ""
+        g = (f" + {mn.error.sigma_gain:.1%} gain" if mn.error.sigma_gain else "") + (f", time {mn.error.sigma_time_s:g} s" if mn.error.sigma_time_s else "")
         lines.append(f"Manoeuvre    {scn.body_names[mn.body_index]} at day {mn.time_days:g}: dv ({', '.join(f'{c:.4g}' for c in mn.dv_kms)}) km/s, execution error "
                      f"{mn.error.sigma_kms * 1e5:g} cm/s per axis{g}")
     for an in scn.accel_noise:

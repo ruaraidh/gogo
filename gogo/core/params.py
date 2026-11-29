@@ -15,7 +15,7 @@ import jax.numpy as jnp
 from scipy.linalg import block_diag
 
 STATE_LABELS = ("x", "y", "z", "vx", "vy", "vz")
-KINDS = ("state", "dynamic", "impulse", "bias")
+KINDS = ("state", "dynamic", "impulse", "epoch", "bias")
 
 
 class Param:
