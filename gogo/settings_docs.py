@@ -114,7 +114,7 @@ FIELD_DOCS = {
     "ExecutionError": {
         "sigma_kms": "Execution error per axis [km/s] (1e-5 km/s = 1 cm/s).",
         "sigma_gain": "Gain error: fraction of |dv| along the burn direction (0.0: none).",
-        "sigma_time_s": "1-sigma of the execution time [s]: the burn happens early or late, and the change of the state after it is estimated (DBE-P section 12, rule 7). 0: at its time. Evaluated by the engine; the reference solver and proximity operations refuse it.",
+        "sigma_time_s": "1-sigma of the execution time [s]: the burn happens early or late, and the change of the state after it is estimated (DBE-P section 12, rule 7). 0: at its time. Evaluated by the engine (in proximity operations too: the impulse is inside didi's cached arc); the reference solver refuses it.",
     },
     "AccelerationNoiseSettings": {
         "sigma_kms2": "Required (or a preset). 1-sigma per axis [km/s^2] (1e-12 km/s^2 = 1 nm/s^2; see the presets); with axes='rtn' one value or three, (R, T, N).",

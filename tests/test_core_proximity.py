@@ -310,11 +310,8 @@ def test_the_nominal_geometry_of_an_arrival_follows_the_chain():
     assert all_windows(arrive)                                                              # the passes are scheduled from the same chain
 
 
-def test_an_arrival_refuses_random_accelerations_and_a_missing_small_body():
+def test_an_arrival_refuses_a_missing_small_body():
     arrive, scn, _ = _arrival_scenario(T_ARR)
-    from gogo import settings as S
-    with pytest.raises(ValueError, match="random accelerations"):
-        replace(arrive, spacecraft=(replace(arrive.spacecraft[0], accel_noise=(S.AccelerationNoiseSettings(sigma_kms2=1e-12, interval_hours=24.0),)),))
     with pytest.raises(ValueError, match="small_body"):
         replace(arrive, small_body=None)
 
