@@ -65,7 +65,7 @@ differentiable). **Outside it** the code is ordinary numpy and Python: settings,
 
 Two facts that are easy to miss:
 
-- `core/` is independent of `reference.py` **in computation**, not in **construction**: [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L460-490) calls
+- `core/` is independent of `reference.py` **in computation**, not in **construction**: [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L475-505) calls
   `build_model` (numpy, reference classes) and converts the result with [`sources_from_reference`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L100-120). The sensitivities,
   quadrature and linear algebra never touch the reference.
 - `scenario.py` re-exports everything in `settings.py` and `schedule.py`, so `gogo.scenario.X` and `gogo.settings.X` are the same object.
@@ -105,7 +105,7 @@ selected with `engine="reference"` in [`evolution`](https://gitlab.esa.int/Ruara
 
 ## 4. The data objects
 
-**Settings** (internal; the interface of `gogo/spec.py` lowers to them: [`Scenario`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/settings.py#L493-760)) are what the engine reads. They contain no arrays and no behaviour, only values, and a variant
+**Settings** (internal; the interface of `gogo/spec.py` lowers to them: [`Scenario`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/settings.py#L493-758)) are what the engine reads. They contain no arrays and no behaviour, only values, and a variant
 of a study is one `dataclasses.replace` away (`Scenario.drop`, `Scenario.degrade`).
 
 **Reference objects.** [`Pass`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/reference.py#L530-564) is one tracking window of one observable: `station, observable, a, b, sigma, dt_ref, sigma_bias,
@@ -130,7 +130,7 @@ p = \big[\;\underbrace{x_1,\dots,x_N}_{6N\ \text{epoch states}},\;\underbrace{\D
 \]
 
 and `n = len(p)`. In proximity operations the layout is `[relative state (6), GM, C_r, small body's state (6), impulses (3 each), shared-bias slots]`. This
-layout is built in [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L460-490); the dimension `n` is the width of every row block in the engine.
+layout is built in [`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L475-505); the dimension `n` is the width of every row block in the engine.
 
 ---
 
@@ -336,7 +336,7 @@ every 60 s, edges to 1e-3 s; each visible arc keeps its pass number).
 \(N\) bodies are \(N\) independent arcs, coupled only by the measurements (links to the ground and between bodies) and the prior, so the state is \(6N\) and the information
 \(6N\times6N\); a pair observable takes two body states and fills the two \(6\)-blocks of \(\partial h/\partial x\) ([`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-112), [`h_isl_range`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/observables.py#L135-137)). An **estimated manoeuvre** is an impulsive
 \(\Delta v\) at a known time, appended to \(p\) with the prior of its execution error; after it the arc restarts from the state at that time ([`Trajectory.at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L274-296)).
-Random accelerations are lumped into velocity impulses on a grid ([`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L460-490)). Their 1-sigma may be given in the RTN axes of the
+Random accelerations are lumped into velocity impulses on a grid ([`compile_model`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/compile.py#L475-505)). Their 1-sigma may be given in the RTN axes of the
 nominal orbit: the prior factor of each interval is rotated into ICRF from the nominal state at its middle (`compile._rtn_noise`), so a correlated process is
 correlated per RTN axis. A manoeuvre's **execution time** may be a parameter too (its delay, nominal zero): moving the boundary of two arcs composes by
 DBE-P section 12, rule 7 (`J["dt"]` of the arc that ends at the burn, `J["t"] - J["dt"]` of the arc that starts there; inside didi's cached arcs the same at
@@ -370,7 +370,7 @@ For a spacecraft around an asteroid the engine carries **two bodies**, the space
 the spacecraft is an arc *relative* to the body from didi (point-mass gravity with GM estimated, the Sun's tide, cannonball solar radiation pressure with the scale
 $C_r$ estimated), so $x_{sc}=x_{ast}+x_{rel}$. Ground range and Doppler see the sum of the two states; lidar range, range rate and
 optical angles to the body centre are ordinary inter-body links (`Pass(between=("probe", "asteroid"), ...)`) and see only the relative state, which is how the two are separated.
-Manoeuvres of the spacecraft are supported: the relative arc becomes a sequence of arcs (impulses as didi's `dv` control), the execution error of each manoeuvre adds three columns to the cache and three parameters after $C_r$, and `design_sequence` shoot a chain of arcs through given waypoints. Details: [Proximity operations](principles/proximity.md); example: [Apophis flyby sequence](examples/apophis_flyby_demo.md).
+Manoeuvres of the spacecraft are supported: the relative arc becomes a sequence of arcs (impulses as didi's `dv` control), the execution error of each manoeuvre adds three columns to the cache and three parameters after $C_r$, and `design_sequence` shoot a chain of arcs through given waypoints. Details: [Proximity operations](principles/proximity.md); example: [Apophis flyby sequence](examples/apophis_flyby_demo.md). Several spacecraft at one small body each have their own relative chain and cache (`Chain(base=n, cache=i)`, the small body being body n after the n spacecraft); the registry holds their epoch states, then `dynamics` = (GM, the Cr of each spacecraft), then the body's state, and each cache's columns are its own state, GM, its own Cr, its own impulses and the body's state: [Apophis with a cubesat](examples/apophis_cubesat_demo.md).
 
 ### 6.13c Lunar orbiters and landmarks
 

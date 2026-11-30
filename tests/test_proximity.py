@@ -192,8 +192,10 @@ def test_errors_say_what_to_change():
     s = scenario()
     sp = s.spacecraft[0]
     assert W(s, accel_noise=(an_accel_noise(),)).spacecraft[0].accel_noise           # random accelerations are accepted (G4: inside didi's arc)
-    with pytest.raises(ValueError, match="more than one spacecraft.*not supported yet"):
-        replace(s, spacecraft=(sp, replace(sp, name="second")))
+    two = replace(s, spacecraft=(sp, replace(sp, name="second")))                     # several spacecraft, each on its own arc
+    assert [b.name for b in two.spacecraft] == ["spacecraft", "second"] and two.body_names[-1] == "asteroid"
+    with pytest.raises(ValueError, match="'second' needs `srp="):
+        replace(s, spacecraft=(sp, replace(sp, name="second", srp=None)))
     with pytest.raises(ValueError, match="needs the small body"):
         replace(s, small_body=None)
     with pytest.raises(ValueError, match="is the NAME of the small body"):

@@ -1,6 +1,6 @@
 # Examples
 
-Ten notebooks, converted with their outputs and figures. They are in `examples/*.ipynb` and can be run
+Eleven notebooks, converted with their outputs and figures. They are in `examples/*.ipynb` and can be run
 (`numpy jax matplotlib` plus a notebook front-end); here they can be read without running anything.
 
 | # | Page | What it shows |
@@ -15,6 +15,7 @@ Ten notebooks, converted with their outputs and figures. They are in `examples/*
 | 8 | [Flyby](flyby_demo.md) | generic Venus flyby: B-plane knowledge, amplification, optical navigation, linearity, Venus / Mars / Earth |
 | 9 | [Asteroid](asteroid_demo.md) | spacecraft around a small body: uncertain body orbit, GM and SRP scale estimated, lidar and optical navigation |
 | 10 | [Apophis flyby sequence](apophis_flyby_demo.md) | seven hyperbolic arcs (4 d and 3 d) in a rectangle on the Sun side, diagonals 2 km from the surface, manoeuvres with estimated execution errors; knowledge at the closest approaches |
+| 11 | [Apophis with a cubesat](apophis_cubesat_demo.md) | two spacecraft at the body: the main spacecraft on the hyperbolic arcs of example 10, a cubesat released next to it and inserted into a 1.5 km terminator orbit, tracked through an inter-satellite link; knowledge of both, the insertion, GM and the Cr of each |
 
 Benchmarks (`examples/benchmark_phase3.py`, `benchmark_phase4.py`) print timings; see [Performance](../performance.md).
 

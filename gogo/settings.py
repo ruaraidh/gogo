@@ -509,7 +509,7 @@ class Scenario:
     events: tuple = ()                      # EventSettings entries
     links: tuple = ()                       # LinkSettings entries (inter-body measurements)
     flyby: FlybySettings | None = None      # patched-conic flyby of a planet (dynamics 'kepler'); see FlybySettings
-    small_body: SmallBodySettings | None = None   # the centre of a proximity scenario (`dynamics='proximity'`); one spacecraft is supported
+    small_body: SmallBodySettings | None = None   # the centre of a proximity scenario (`dynamics='proximity'`); one or several spacecraft
     chain: object = None                    # internal: set by the interface (`gogo.spec`) for a trajectory with explicit patches (a hashable callable of the core)
     landmarks: tuple = ()                   # LandmarkSettings: points on the Moon seen by an onboard camera (lunar orbiters)
     moon_orientation: MoonOrientationSettings | None = None   # the Moon's orientation estimated (lunar orbiters with landmarks); None: known
@@ -534,16 +534,14 @@ class Scenario:
                 raise ValueError("dynamics='proximity' needs the small body it is relative to: `small_body=SmallBodySettings(...)`")
             if len(prox) != len(self.spacecraft):
                 raise ValueError("a `small_body` needs spacecraft with dynamics='proximity'")
-            if len(self.spacecraft) > 1:
-                raise ValueError("proximity scenarios with more than one spacecraft are not supported yet: give one spacecraft")
-            b = self.spacecraft[0]
             if self.flyby is not None:
                 raise ValueError("a flyby cannot be combined with a small body")
-            if b.origin != self.small_body.name:
-                raise ValueError(f"the state of a proximity spacecraft is relative to the small body: set `origin={self.small_body.name!r}` "
-                                 f"on spacecraft {b.name!r} (got {b.origin!r})")
-            if b.srp is None:
-                raise ValueError(f"spacecraft {b.name!r} needs `srp=SrpSettings(cr=, cr_sigma=, area_to_mass_m2kg=)` (proximity dynamics)")
+            for b in self.spacecraft:
+                if b.origin != self.small_body.name:
+                    raise ValueError(f"the state of a proximity spacecraft is relative to the small body: set `origin={self.small_body.name!r}` "
+                                     f"on spacecraft {b.name!r} (got {b.origin!r})")
+                if b.srp is None:
+                    raise ValueError(f"spacecraft {b.name!r} needs `srp=SrpSettings(cr=, cr_sigma=, area_to_mass_m2kg=)` (proximity dynamics)")
         if len({b.dynamics for b in self.spacecraft}) > 1:
             raise ValueError("all spacecraft of a scenario need the same dynamics, got " + ", ".join(f"{b.name!r}: {b.dynamics!r}" for b in self.spacecraft))
         if self.flyby is not None and len(self.spacecraft) != 1:

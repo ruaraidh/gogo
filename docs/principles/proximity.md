@@ -51,8 +51,9 @@ The spacecraft state is relative to the body (`origin` = the name of the small b
 elements use the nominal GM. Both states accept Cartesian, Kepler or radius forms, and a diagonal, element-sigma or full-covariance prior
 (the same forms as for any spacecraft; element and covariance priors in ecliptic axes). A sigma of 0 for GM or Cr holds it. `terminator_elements` puts the orbit normal along the Sun
 direction: the radiation pressure then acts across the plane and does not pump the eccentricity (in a plane containing the
-Sun direction a 1.5 km orbit is lost within weeks at this area-to-mass ratio). One spacecraft per scenario is supported; with more the scenario raises
-"not supported yet".
+Sun direction a 1.5 km orbit is lost within weeks at this area-to-mass ratio). Several spacecraft can share the body: each is on its own cached arc relative to it
+(its own state, `Srp` and manoeuvres), GM and the body's heliocentric state are shared, and each has its own Cr (registry `dynamics` = GM, then
+the Cr of every spacecraft in order). The spacecraft do not attract each other or the body. Data between them are links (`Pass(between=(a, b))`).
 
 ## Acceptance (tests/test_proximity.py)
 
@@ -82,7 +83,7 @@ without manoeuvres, so a ground pass should not contain one (the Doppler would h
 start and the manoeuvre at every waypoint are found by Newton's method on the position conditions, with the exact Jacobian from the sensitivities of the cache, a continuation in GM
 (0 to 1 times the nominal value) and backtracking, because a slow arc is strongly bent by the body (at 4e-9 km$^3$/s$^2$ and a few cm/s the deflection at a 2 km flyby is of the order of a radian).
 The Apophis example writes its rectangle out explicitly as waypoints (corners in the plane normal to the Sun line, sides then diagonals) and passes them to `arc_sequence`. `design.elements(asteroid, srp, error_kms=..., gain_error=...)` turns the design into the arcs and the `Impulse`s (axes `ecliptic`, those of the design) of a trajectory: `Trajectory(*design.elements(...), prior=...)`. The design is nominal (GM, Cr at their nominal values); the knowledge is linear around it.
-Example: [Apophis flyby sequence](../examples/apophis_flyby_demo.md).
+Example: [Apophis flyby sequence](../examples/apophis_flyby_demo.md); with a second spacecraft, a cubesat in a terminator orbit: [Apophis with a cubesat](../examples/apophis_cubesat_demo.md).
 
 ## Not modelled (first version)
 

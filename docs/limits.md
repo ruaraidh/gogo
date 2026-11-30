@@ -4,6 +4,7 @@
 
 - **Light time:** not modelled (planned: roadmap row L). **Occultation:** only for lunar orbiters, whose ground passes are cut where the Moon hides the spacecraft (each visible arc then has its own per-pass bias); elsewhere windows are specified or come from the elevation mask.
 - **Perturbations on the Earth orbiter:** two-body plus an optional secular J2 (`Kepler(j2=True)`: valid for high orbits, not LEO); no Moon, Sun, SRP or drag; spherical rotating Earth, pole along z.
+- **Several spacecraft at a small body:** no mutual gravity and no back-reaction on the body; a handover (`arrival_bodies`) is for one spacecraft.
 - **Mixed dynamics kinds** in one scenario; **prior correlation between bodies**.
 - **Reference solver and `gogo.analysis`** are single-body: they report body 0.
 - **Manoeuvre pass windows** follow the trajectory without manoeuvres.
