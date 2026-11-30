@@ -28,7 +28,7 @@ first call took 6 s instead of 27 s, and one test file (16 cases) 57 s instead o
 sizes, so changing the engine recompiles what changed and an upgrade of JAX recompiles everything. The test suite switches it on in `tests/conftest.py`
 (folder `.jax_cache`; `GOGO_NO_CACHE=1` runs cold).
 
-The whole suite (41 files, 454 cases, one process per file, two in parallel on 2 cores): about 80 CPU-minutes before the cache (about 40 min of wall
+The whole suite as measured before steps G3–G5 (41 files, 454 cases; now 49 files, 530 cases; one process per file, two in parallel on 2 cores): about 80 CPU-minutes before the cache (about 40 min of wall
 time), 47 CPU-minutes in the first run with the cache on (the files already share compilations through it) and 16 CPU-minutes, about 11 min of wall
 time, in the second. `test_flyby.py` and `test_core_flyby.py` each use about 4 GB of memory: do not run them at the same time on an 8 GB machine
 (the second is killed without a summary line).

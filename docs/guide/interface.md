@@ -50,9 +50,12 @@ probe = Trajectory(
 assert probe.arcs == ("cruise", "after_tcm") and [i.name for i in probe.impulses] == ["tcm"]
 ```
 
-`Kepler(central="earth", j2=True)` is an Earth orbiter, `Cruise(...)` constant velocity, `Proximity(small_body=..., srp=...)` motion around a small
-body. The state is `cartesian`, `kepler` or `keprad`; the prior is `position_km` with `velocity_kms`, or `elements_sigma`, or a `covariance`.
-`noise` is the unmodelled acceleration, independent per interval or, with `correlation=hours(...)`, a Gauss-Markov process.
+`Kepler(central="earth", j2=True)` is an Earth orbiter, `Kepler(central="moon")` a lunar orbiter (its state relative to the Moon, `origin="moon"`;
+landmarks on the Moon: [Recipes](recipes.md#a-lunar-orbiter-with-landmarks)), `Cruise(...)` constant velocity, `Proximity(small_body=..., srp=...)`
+motion around a small body. The state is `cartesian`, `kepler` or `keprad`; the prior is `position_km` with `velocity_kms`, or `elements_sigma`,
+or a `covariance`. `noise` is the unmodelled acceleration, independent per interval or, with `correlation=hours(...)`, a Gauss-Markov process;
+`axes="rtn"` gives its 1-sigma on the radial, along-track and cross-track axes (one value or three). An `Impulse` may also have a `time_error`
+(a `Duration`, 1-sigma): the burn happens early or late, and the data after it estimate by how much.
 
 A flyby is **designed** from the encounter, and is one element of the trajectory; its manoeuvres follow it (they may fall inside the hyperbola):
 
