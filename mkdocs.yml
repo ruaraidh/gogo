@@ -61,6 +61,7 @@ nav:
       - A planetary flyby: examples/flyby_demo.md
       - Orbiting an asteroid: examples/asteroid_demo.md
       - Apophis flyby sequence: examples/apophis_flyby_demo.md
+      - Apophis with a cubesat: examples/apophis_cubesat_demo.md
   - Reference:
       - Validation and tests: validation.md
       - Performance: performance.md

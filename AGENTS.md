@@ -43,7 +43,7 @@ scn.covariance(days(14)).sigmas()            # the covariance at one epoch
   Both work in proximity operations too; the reference solver refuses time errors and RTN noise.
 * **Several spacecraft:** several entries of `trajectories`, same dynamics; a `Pass(between=("a", "b"), ...)` for inter-body data. `scn.with_companion("b", dr_km=..., dv_kms=...)` makes a second spacecraft next to the first.
 * **Proximity operations:** `SmallBody(name, kepler|cartesian|keprad=..., axes=..., prior..., gm_km3s2=, gm_rel_sigma=)` and arcs `Proximity(small_body=, srp=Srp(cr=, cr_sigma=, area_to_mass_m2kg=))`,
-  state **relative to the body**. One spacecraft per proximity scenario (more raises "not supported yet"). Design arcs with `gogo.proximity.arc_sequence(small_body,
+  state **relative to the body**. Several spacecraft: one `Trajectory` each with its own `Proximity` arcs and `Srp` (GM and the body shared, a Cr per spacecraft, no mutual gravity; links with `Pass(between=...)`). Design arcs with `gogo.proximity.arc_sequence(small_body,
   Proximity(small_body=, srp=), waypoints, durations_days, closest_km=...)`, then `Trajectory(*design.elements(small_body, srp, error_kms=...), prior=...)`.
 * **Lunar orbiters:** `Kepler(central="moon", ..., origin="moon")`, tracked from the Earth (ground passes cut where the Moon hides the spacecraft); two-body about
   the Moon. **Landmarks:** `Scenario(landmarks=(Landmark(name, lat_deg=, lon_deg=, sigma_km=),), moon_orientation=MoonOrientation(w0_sigma_deg, ra0_sigma_deg, dec0_sigma_deg))` and

@@ -509,7 +509,7 @@ class Scenario:
     events: tuple = ()                      # EventSettings entries
     links: tuple = ()                       # LinkSettings entries (inter-body measurements)
     flyby: FlybySettings | None = None      # patched-conic flyby of a planet (dynamics 'kepler'); see FlybySettings
-    small_body: SmallBodySettings | None = None   # the centre of a proximity scenario (`dynamics='proximity'`); one spacecraft is supported
+    small_body: SmallBodySettings | None = None   # the centre of a proximity scenario (`dynamics='proximity'`); one or several spacecraft
     chain: object = None                    # internal: set by the interface (`gogo.spec`) for a trajectory with explicit patches (a hashable callable of the core)
     landmarks: tuple = ()                   # LandmarkSettings: points on the Moon seen by an onboard camera (lunar orbiters)
     moon_orientation: MoonOrientationSettings | None = None   # the Moon's orientation estimated (lunar orbiters with landmarks); None: known

@@ -178,7 +178,7 @@ FIELD_DOCS = {
         "events": "Tuple of `EventSettings`.",
         "links": "Tuple of `LinkSettings` between bodies.",
         "flyby": "`FlybySettings`: patched-conic flyby (dynamics 'kepler').",
-        "small_body": "`SmallBodySettings`: the centre of a proximity scenario (all spacecraft then have dynamics 'proximity'; one is supported).",
+        "small_body": "`SmallBodySettings`: the centre of a proximity scenario (all spacecraft then have dynamics 'proximity', each on its own arc about it; GM and the body's state shared, a Cr per spacecraft).",
         "chain": "Internal, set by the interface (`gogo.spec`): the patches of a trajectory that changes its central body (heliocentric arcs and planetocentric hyperbolas); None for every other scenario.",
         "landmarks": "Tuple of `LandmarkSettings`: points on the Moon seen by an onboard camera (lunar orbiters only).",
         "moon_orientation": "`MoonOrientationSettings`: the Moon's orientation estimated (lunar orbiters with landmarks); None: known.",

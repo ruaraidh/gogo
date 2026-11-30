@@ -5,7 +5,7 @@ from pathlib import Path
 import nbformat
 from nbclient import NotebookClient
 
-PREFIX = {"apophis_flyby_demo": "apo", "asteroid_demo": "ast", "earth_orbiter_demo": "eo", "flyby_demo": "fl", "formation_demo": "fm", "knowledge_evolution_demo": "ke",
+PREFIX = {"apophis_cubesat_demo": "apc", "apophis_flyby_demo": "apo", "asteroid_demo": "ast", "earth_orbiter_demo": "eo", "flyby_demo": "fl", "formation_demo": "fm", "knowledge_evolution_demo": "ke",
           "manoeuvre_and_process_noise_demo": "mn", "missing_passes_and_sweeps_demo": "mp", "nuisance_parameters_demo": "nu", "schedule_optimization_demo": "so"}
 root = Path(__file__).resolve().parents[1]
 name = sys.argv[1]

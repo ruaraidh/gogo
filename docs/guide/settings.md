@@ -37,7 +37,7 @@ The whole study: the spacecraft, the ground stations, what is measured (tracking
 | <a id="scenario-events"></a>`events` | tuple of [`EventSettings`](#eventsettings) | `()` | Tuple of [`EventSettings`](#eventsettings). |
 | <a id="scenario-links"></a>`links` | tuple of [`LinkSettings`](#linksettings) | `()` | Tuple of [`LinkSettings`](#linksettings) between bodies. |
 | <a id="scenario-flyby"></a>`flyby` | [`FlybySettings`](#flybysettings) | `None` | [`FlybySettings`](#flybysettings): patched-conic flyby (dynamics 'kepler'). |
-| <a id="scenario-small-body"></a>`small_body` | [`SmallBodySettings`](#smallbodysettings) | `None` | [`SmallBodySettings`](#smallbodysettings): the centre of a proximity scenario (all spacecraft then have dynamics 'proximity'; one is supported). |
+| <a id="scenario-small-body"></a>`small_body` | [`SmallBodySettings`](#smallbodysettings) | `None` | [`SmallBodySettings`](#smallbodysettings): the centre of a proximity scenario (all spacecraft then have dynamics 'proximity', each on its own arc about it; GM and the body's state shared, a Cr per spacecraft). |
 | <a id="scenario-chain"></a>`chain` | object | `None` | Internal, set by the interface (`gogo.spec`): the patches of a trajectory that changes its central body (heliocentric arcs and planetocentric hyperbolas); None for every other scenario. |
 | <a id="scenario-landmarks"></a>`landmarks` | tuple | `()` | Tuple of [`LandmarkSettings`](#landmarksettings): points on the Moon seen by an onboard camera (lunar orbiters only). |
 | <a id="scenario-moon-orientation"></a>`moon_orientation` | MoonOrientationSettings or None | `None` | [`MoonOrientationSettings`](#moonorientationsettings): the Moon's orientation estimated (lunar orbiters with landmarks); None: known. |
