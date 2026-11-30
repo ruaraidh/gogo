@@ -534,16 +534,14 @@ class Scenario:
                 raise ValueError("dynamics='proximity' needs the small body it is relative to: `small_body=SmallBodySettings(...)`")
             if len(prox) != len(self.spacecraft):
                 raise ValueError("a `small_body` needs spacecraft with dynamics='proximity'")
-            if len(self.spacecraft) > 1:
-                raise ValueError("proximity scenarios with more than one spacecraft are not supported yet: give one spacecraft")
-            b = self.spacecraft[0]
             if self.flyby is not None:
                 raise ValueError("a flyby cannot be combined with a small body")
-            if b.origin != self.small_body.name:
-                raise ValueError(f"the state of a proximity spacecraft is relative to the small body: set `origin={self.small_body.name!r}` "
-                                 f"on spacecraft {b.name!r} (got {b.origin!r})")
-            if b.srp is None:
-                raise ValueError(f"spacecraft {b.name!r} needs `srp=SrpSettings(cr=, cr_sigma=, area_to_mass_m2kg=)` (proximity dynamics)")
+            for b in self.spacecraft:
+                if b.origin != self.small_body.name:
+                    raise ValueError(f"the state of a proximity spacecraft is relative to the small body: set `origin={self.small_body.name!r}` "
+                                     f"on spacecraft {b.name!r} (got {b.origin!r})")
+                if b.srp is None:
+                    raise ValueError(f"spacecraft {b.name!r} needs `srp=SrpSettings(cr=, cr_sigma=, area_to_mass_m2kg=)` (proximity dynamics)")
         if len({b.dynamics for b in self.spacecraft}) > 1:
             raise ValueError("all spacecraft of a scenario need the same dynamics, got " + ", ".join(f"{b.name!r}: {b.dynamics!r}" for b in self.spacecraft))
         if self.flyby is not None and len(self.spacecraft) != 1:

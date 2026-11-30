@@ -155,14 +155,14 @@ def icrf_view(ast: AsteroidSettings, R) -> AsteroidSettings:
 
 
 def geometry_scenario(scn: Scenario) -> Scenario:
-    """Ordinary two-body (Kepler) scenario of a proximity scenario, for the geometry of visibility and windows: the spacecraft
-    (with its manoeuvres) and the small body, both at the heliocentric state of the body. Tracking, links and events are those of
+    """Ordinary two-body (Kepler) scenario of a proximity scenario, for the geometry of visibility and windows: every spacecraft
+    (with its manoeuvres) and the small body, all at the heliocentric state of the body. Tracking, links and events are those of
     `scn`; the proximity engine uses it for everything that is not the relative motion."""
     sb, sp = scn.small_body, scn.spacecraft[0]
     x = small_body_state(sb)
     kw = dict(dynamics="kepler", cartesian=tuple(float(c) for c in x), kepler=None, keprad=None, origin="sun", axes="ecliptic",
               prior_sigma=(1.0, 1e-6), prior_elements_sigma=None, prior_covariance=None, srp=None)
-    return replace(scn, small_body=None, spacecraft=(replace(sp, **kw), replace(sp, name=sb.name, manoeuvres=(), **kw)))
+    return replace(scn, small_body=None, spacecraft=tuple(replace(s, **kw) for s in scn.spacecraft) + (replace(sp, name=sb.name, manoeuvres=(), **kw),))
 
 
 def _factor(prior_cov, elements_sigma, pos, vel, p_nom, mu):

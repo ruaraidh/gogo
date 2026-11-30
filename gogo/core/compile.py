@@ -197,39 +197,54 @@ def _impulses(scn: Scenario, reg: Registry, chains):
 
 
 def _proximity(scn: Scenario, reg: Registry):
-    """Proximity operations around a small body: the small body on a heliocentric Kepler arc with an uncertain state, the spacecraft
-    relative to it on a cached arc built by the registered DBE-P back-end (didi's forces: the body's point mass, the Sun, cannonball SRP), GM
-    and Cr estimated, manoeuvres as impulses inside the cache. Body 0 is the spacecraft (heliocentric state = body + relative), body 1 the small body.
+    """Proximity operations around a small body: the small body on a heliocentric Kepler arc with an uncertain state, every spacecraft
+    relative to it on its own cached arc built by the registered DBE-P back-end (didi's forces: the body's point mass, the Sun, cannonball SRP),
+    GM (shared) and the Cr of every spacecraft estimated, manoeuvres as impulses inside the caches. Bodies 0 .. n-1 are the spacecraft
+    (heliocentric state = body + relative), body n the small body.
 
-    The windows and the visibility of the ground tracking come from the nominal motion of this chain (`gogo.core.nominal`)."""
+    Registry: the relative epoch state of every spacecraft, then `dynamics` = (GM, Cr of each spacecraft in order), then the small body's state.
+    With one spacecraft that is (state, GM, Cr, body), as before. A spacecraft does not act on another, nor on the body (no back-reaction), so
+    each cache depends on its own state, GM, its own Cr, its own impulses and the body's state only.
+
+    The windows and the visibility of the ground tracking come from the nominal motion of these chains (`gogo.core.nominal`)."""
     from .. import proximity as prox
-    sp, sb = scn.spacecraft[0], scn.small_body
-    ast_ecl = prox.asteroid_view(sb, sp)                                       # the proximity description is in ecliptic axes
+    sb, n = scn.small_body, len(scn.spacecraft)
     R = _icrf_from_ecliptic(scn)
-    ast = prox.icrf_view(ast_ecl, R)                                            # its states in ICRF, for the model and the force
-    xa, xr = prox.body_state(ast), prox.relative_state(ast)
-    theta = np.array([ast.gm_km3s2, ast.cr])
-    S_rel = _rotate_factor(prox._factor(ast_ecl.rel_covariance, ast_ecl.rel_elements_sigma, ast_ecl.rel_position_sigma_km,
-                                        ast_ecl.rel_velocity_sigma_kms, prox.relative_state(ast_ecl), ast.gm_km3s2), R)
-    S_ast = _rotate_factor(prox._factor(ast_ecl.covariance, ast_ecl.elements_sigma, ast_ecl.position_sigma_km, ast_ecl.velocity_sigma_kms,
-                                        prox.body_state(ast_ecl), ref.MU_SUN), R)
-    s_rel = reg.add(Param(f"{sp.name}.state", xr, S_rel, "state", labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name))
-    reg.add(Param("dynamics", theta, np.array([ast.gm_rel_sigma * ast.gm_km3s2, ast.cr_sigma]), "dynamic", labels=["GM", "Cr"]))
+    views = [prox.asteroid_view(sb, sp) for sp in scn.spacecraft]               # the proximity description is in ecliptic axes
+    asts = [prox.icrf_view(v, R) for v in views]                                 # its states in ICRF, for the model and the force
+    ast0, ast0_ecl = asts[0], views[0]
+    xa = prox.body_state(ast0)
+    s_rel = []
+    for sp, v, ast in zip(scn.spacecraft, views, asts):
+        S_rel = _rotate_factor(prox._factor(v.rel_covariance, v.rel_elements_sigma, v.rel_position_sigma_km, v.rel_velocity_sigma_kms,
+                                            prox.relative_state(v), ast.gm_km3s2), R)
+        s_rel.append(reg.add(Param(f"{sp.name}.state", prox.relative_state(ast), S_rel, "state",
+                                   labels=[f"{sp.name}.{c}" for c in STATE_LABELS], body=sp.name)))
+    theta = np.array([ast0.gm_km3s2] + [a.cr for a in asts])
+    labels = ["GM", "Cr"] if n == 1 else ["GM"] + [f"{sp.name}.Cr" for sp in scn.spacecraft]
+    s_dyn = reg.add(Param("dynamics", theta, np.array([ast0.gm_rel_sigma * ast0.gm_km3s2] + [a.cr_sigma for a in asts]), "dynamic", labels=labels))
+    S_ast = _rotate_factor(prox._factor(ast0_ecl.covariance, ast0_ecl.elements_sigma, ast0_ecl.position_sigma_km, ast0_ecl.velocity_sigma_kms,
+                                        prox.body_state(ast0_ecl), ref.MU_SUN), R)
     s_ast = reg.add(Param(f"{sb.name}.state", xa, S_ast, "state", labels=[f"{sb.name}.{c}" for c in STATE_LABELS], body=sb.name))
-    chains, t_imp = _impulses(scn, reg, [Chain(None, s_rel.start), Chain(Kepler(ref.MU_SUN, kepler_iterations(scn.t_end + 3 * DAY)), s_ast.start)])
-    imp = chains[0].impulses                                                                    # (first parameter, index into t_imp), in time order
-    mt = np.array([t_imp[k] for _, k in imp])
+    plain = [Chain(None, s.start) for s in s_rel] + [Chain(Kepler(ref.MU_SUN, kepler_iterations(scn.t_end + 3 * DAY)), s_ast.start)]
+    chains, t_imp = _impulses(scn, reg, plain)
     p_nom = reg.p_nom
-    dv = np.array([p_nom[j0:j0 + 3] for j0, _ in imp]).reshape(-1, 3)
-    h = ast.step_s if ast.step_s else A.nominal_step(xr[:3], xr[3:], ast.gm_km3s2, ast.step_factor)
-    h = A.grid_step(np.diff(np.concatenate([[0.0], mt, [scn.t_end]])), h)                      # the impulses on the grid
-    eps = dict(chains[0].epochs)                                                                # impulses whose time is a parameter
-    te = tuple(r for r, (_, k) in enumerate(imp) if k in eps)
-    cache = _proximity_builder()(xr, xa, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h, seconds_past_j2000(scn.start_epoch),
-                                 name=sb.name, time_errors=te)                                 # the relative motion depends on the body's state too
-    cols = (tuple(range(8)) + tuple(j for j0, _ in imp for j in range(j0, j0 + 3)) + tuple(eps[imp[r][1]] for r in te)
-            + tuple(range(s_ast.start, s_ast.start + 6)))
-    return [Chain(None, s_rel.start, base=1, cache=0, cols=cols), chains[1]], t_imp, (cache,)
+    out, caches = [], []
+    for i, (ast, s) in enumerate(zip(asts, s_rel)):
+        xr = prox.relative_state(ast)
+        imp = chains[i].impulses                                                                # (first parameter, index into t_imp), in time order
+        mt = np.array([t_imp[k] for _, k in imp])
+        dv = np.array([p_nom[j0:j0 + 3] for j0, _ in imp]).reshape(-1, 3)
+        h = ast.step_s if ast.step_s else A.nominal_step(xr[:3], xr[3:], ast.gm_km3s2, ast.step_factor)
+        h = A.grid_step(np.diff(np.concatenate([[0.0], mt, [scn.t_end]])), h)                  # the impulses on the grid
+        eps = dict(chains[i].epochs)                                                            # impulses whose time is a parameter
+        te = tuple(r for r, (_, k) in enumerate(imp) if k in eps)
+        caches.append(_proximity_builder()(xr, xa, ast.gm_km3s2, ast.cr, ast.area_to_mass_m2kg, mt, dv, scn.t_end, h,
+                                           seconds_past_j2000(scn.start_epoch), name=sb.name, time_errors=te))   # depends on the body's state too
+        cols = (tuple(range(s.start, s.start + 6)) + (s_dyn.start, s_dyn.start + 1 + i) + tuple(j for j0, _ in imp for j in range(j0, j0 + 3))
+                + tuple(eps[imp[r][1]] for r in te) + tuple(range(s_ast.start, s_ast.start + 6)))
+        out.append(Chain(None, s.start, base=n, cache=i, cols=cols))
+    return out + [chains[n]], t_imp, tuple(caches)
 
 
 def _proximity_builder():

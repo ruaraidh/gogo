@@ -406,10 +406,21 @@ def describe(scn: Scenario) -> str:
                      if a.covariance is None and a.elements_sigma is None else
                      f"Small body   heliocentric orbit at {np.linalg.norm(xa[:3]) / 1.495978707e8:.2f} AU from the Sun, {rng0 / 1.495978707e8:.2f} AU from the "
                      f"Earth (RA {ra0:.1f}, Dec {dec0:.1f} deg); prior in elements/covariance")
-        lines.append(f"Spacecraft   {np.linalg.norm(xr[:3]):.2f} km from the body, {orbit}; "
-                     f"relative prior {a.rel_position_sigma_km * 1e3:g} m, {a.rel_velocity_sigma_kms * 1e6:g} mm/s per axis")
+        several = len(scn.spacecraft) > 1
+        for sp_ in scn.spacecraft:                                   # several spacecraft: one line each, on their own arcs about the body
+            a = proximity.asteroid_view(scn.small_body, sp_)
+            xr = proximity.relative_state(a)
+            with np.errstate(invalid="ignore"):
+                _, e_r, n_r, _ = ref.kepler_elements(xr[:3], xr[3:], a.gm_km3s2)
+            energy = 0.5 * xr[3:] @ xr[3:] - a.gm_km3s2 / np.linalg.norm(xr[:3])
+            orbit = (f"relative orbit e = {e_r:.3f}, period {2 * np.pi / n_r / DAY:.2f} d" if energy < 0
+                     else f"hyperbolic with respect to the body, v = {np.linalg.norm(xr[3:]) * 1e5:.1f} cm/s")
+            lines.append(f"Spacecraft   {sp_.name + ': ' if several else ''}{np.linalg.norm(xr[:3]):.2f} km from the body, {orbit}; "
+                         f"relative prior {a.rel_position_sigma_km * 1e3:g} m, {a.rel_velocity_sigma_kms * 1e6:g} mm/s per axis")
+        srp_ = "; ".join(f"{sp_.name}: Cr = {sp_.srp.cr:g} +- {sp_.srp.cr_sigma:g}, area/mass {sp_.srp.area_to_mass_m2kg:g} m^2/kg" for sp_ in scn.spacecraft)
         lines.append(f"Dynamics     point-mass gravity of the body, GM = {a.gm_km3s2:.3g} km^3/s^2 (prior {a.gm_rel_sigma:.0%}) + cannonball SRP, "
-                     f"Cr = {a.cr:g} +- {a.cr_sigma:g}, area/mass {a.area_to_mass_m2kg:g} m^2/kg (estimated: GM, Cr)")
+                     + (f"{srp_} (estimated: GM, the Cr of each)" if several else
+                        f"Cr = {a.cr:g} +- {a.cr_sigma:g}, area/mass {a.area_to_mass_m2kg:g} m^2/kg (estimated: GM, Cr)"))
     elif scn.flyby is not None:
         from . import flyby
         d, fl = flyby.design(scn), scn.flyby
