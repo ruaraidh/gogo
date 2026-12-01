@@ -1,6 +1,7 @@
 """Random accelerations without a large slowdown: the chain is one `lax.scan` over its boundaries (the compiled program does not grow with the
 number of impulses), and the evolution is one pass forward in time that folds every pass and event into a running square-root information
-factor once (`information._evolution_cov`), instead of stacking every completed pass at every sample.
+factor once (`information._evolution_forward`, above `STACK_MAX_N` parameters), instead of stacking every completed pass at every sample
+(`_evolution_stacked`, kept for small problems, where it is faster).
 
 Independent checks: the evolution equals the knowledge computed at each time on its own (`state_covariance`, which stacks the rows of every
 pass that has arrived, through `available_end`), with streaming and batch latency, events, random accelerations and manoeuvres, at sample
@@ -53,11 +54,13 @@ def test_the_evolution_is_the_knowledge_at_each_time(name):
     # the arrival of passes exactly, a moment before, inside passes, and a plain grid
     t = np.unique(np.concatenate([inside[:6], inside[:6] - 1.0, 0.5 * (np.asarray(p.a) + np.asarray(p.b))[:6], np.linspace(0, t_end, 9)]))
     t = jnp.asarray(t[(t >= 0) & (t <= t_end)])
-    got = np.asarray(I.evolution_covariance(m, src, t, max_active=max_concurrent(p)))
     ref = np.asarray(jax.lax.map(lambda tt: I.state_covariance(m, src, tt), t))
     scale = np.sqrt(np.einsum("tii->ti", ref))
-    err = np.abs(got - ref) / (scale[:, :, None] * scale[:, None, :])                     # relative to the sigmas
-    assert m.n > 6 + 3 * 3 and err.max() < 1e-7, (m.n, err.max())
+    active = max_concurrent(p)
+    for path in (I._evolution_stacked, I._evolution_forward):                             # both evaluations, whatever STACK_MAX_N picks
+        got = np.asarray(jax.jit(lambda mm, s, tt: path(mm, s, tt, I.NQ, active))(m, src, t))
+        err = np.abs(got - ref) / (scale[:, :, None] * scale[:, None, :])                 # relative to the sigmas
+        assert m.n > 6 + 3 * 3 and err.max() < 1e-7, (path.__name__, m.n, err.max())
 
 
 def test_complete_time_is_the_rule_of_available_end():

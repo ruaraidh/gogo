@@ -34,7 +34,7 @@ def recording_factory():
             return self._b.describe()
 
         def step(self, z, u, t, dt, p):
-            calls.append(t)
+            jax.debug.callback(lambda v: calls.append(float(v)), t)          # the epoch the chain asks for (traced inside its scan)
             return self._b.step(z, u, t, dt, p)
 
     original = backend._factory

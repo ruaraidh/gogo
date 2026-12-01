@@ -125,7 +125,7 @@ with \(J\) the Jacobian \(\partial x(t)/\partial p\) (for cruise \(x=[r_0+vt,\,v
 > \(\sigma_\text{los}=998.925\) km, \(\sigma_\text{sky}=407.034\) km, against a prior of 1000 km and \(\sqrt2\cdot1000=1414\) km.
 
 Four hours of Doppler with a free-ish bias barely constrains the line of sight (Doppler is a velocity measurement) and cuts the plane-of-sky uncertainty by a factor of about 3.5. Script:
-[`step 7`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L116). Engine: [`state_covariance_from`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L190-193), [`sigmas`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L287-294), [`knowledge_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L167-170).
+[`step 7`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/examples/pass_walkthrough.py#L116). Engine: [`state_covariance_from`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L190-193), [`sigmas`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L352-359), [`knowledge_at`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L167-170).
 
 ## Checks
 
@@ -202,7 +202,7 @@ Everything above is one pass, one observable, one station and a cruise model. Th
 - **autodiff for \(g\)** instead of finite differences, through Kepler, flyby or numerically integrated dynamics ([`sensitivity`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L92-112));
 - **vectorisation over passes** with `vmap` ([`pass_rows`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L153-159)) and a per-pass profile, with the window split at the knots;
 - **truncation at the epoch**: the nodes of a pass in progress cover \([a,\min(b,t)]\), with the bias still one per pass;
-- **compression of completed passes** to \(n\times n\) factors so that an evolution over 200 epochs costs milliseconds ([`_evolution_cov`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L238-262));
+- **compression of completed passes** to \(n\times n\) factors so that an evolution over 200 epochs costs milliseconds ([`_evolution_cov`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L247-251));
 - **events, several bodies, manoeuvres, shared biases** as extra rows or extra parameters;
 - **gradients** of everything above by `jax.grad`, and **dropouts** by scaling the compressed factors ([`_one`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/analysis.py#L120-133)).
 
