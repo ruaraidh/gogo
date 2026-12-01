@@ -202,33 +202,43 @@ class Trajectory:
         return len(self.chains)
 
     # ---------------------------------------------------------------------------------------------------- the stored table
+    @staticmethod
+    def _boundaries(ch):
+        """The boundaries of a plain chain as int32 arrays for `lax.scan`: (arc index, first impulse parameter or -1, index into t_imp, time-error
+        parameter of the impulse that starts the arc or -1, time-error parameter of the impulse that ends it or -1)."""
+        eps, bl = dict(ch.epochs), ch.boundary_list()
+        ks = [k for _, k in bl]
+        cols = (list(range(len(bl))), [-1 if j is None else j for j, _ in bl], ks, [-1] + [eps.get(k, -1) for k in ks[:-1]],
+                [eps.get(k, -1) for k in ks])
+        return tuple(jnp.asarray(c, jnp.int32) for c in cols)
+
     def _own_arcs(self, ch, p):
-        """(t_arc (m+1,), x_arc (m+1, 6), psi_arc (m+1, 6, n)) of a plain chain."""
+        """(t_arc (m+1,), x_arc (m+1, 6), psi_arc (m+1, 6, n)) of a plain chain. One `lax.scan` over the boundaries: the compiled size does not
+        grow with the number of impulses (a random acceleration adds one every interval)."""
         n = p.shape[0]
         x = p[ch.i0:ch.i0 + 6]
         psi = jnp.zeros((6, n)).at[:, ch.i0:ch.i0 + 6].set(jnp.eye(6))
-        ts, xs, ps, tp = [jnp.zeros(())], [x], [psi], jnp.zeros(())
-        segs = ch.arc_segments()
-        eps, j_start = dict(ch.epochs), None                     # j_start: the time-error parameter of the impulse that starts this arc
-        for a, (j0, k) in enumerate(ch.boundary_list()):
+        if not ch.boundary_list():
+            return jnp.zeros((1,)), x[None], psi[None]
+        cols, three = jnp.arange(n), jnp.arange(3)
+
+        def body(carry, b):
+            x, psi, tp = carry
+            a, j0, k, js, je = b
             tk = self.t_imp[k]
             if not ch.epochs:
-                x, Phi = backend.arc_transition(segs[a], x, self.t_epoch + tp, tk - tp)    # every arc's back-end: heliocentric in and out
+                x, Phi = Trajectory._switch(ch, a, lambda sg: backend.arc_transition(sg, x, self.t_epoch + tp, tk - tp))   # every arc's back-end
                 psi = Phi @ psi
             else:                                                # DBE-P section 12, rule 7: the arc's start moves with T_(k-1), its end with T_k
-                x, Phi, Jt, Jdt = backend.arc_transition_epochs(segs[a], x, self.t_epoch + tp, tk - tp)
-                psi = Phi @ psi
-                if j_start is not None:
-                    psi = psi.at[:, j_start].add(Jt - Jdt)
-                j_start = eps.get(k)
-                if j_start is not None:
-                    psi = psi.at[:, j_start].add(Jdt)
-            if j0 is not None:
-                x = x.at[3:].add(p[j0:j0 + 3])
-                psi = psi.at[3:, j0:j0 + 3].add(jnp.eye(3))
-            ts.append(tk), xs.append(x), ps.append(psi)
-            tp = tk
-        return jnp.stack(ts), jnp.stack(xs), jnp.stack(ps)
+                x, Phi, Jt, Jdt = Trajectory._switch(ch, a, lambda sg: backend.arc_transition_epochs(sg, x, self.t_epoch + tp, tk - tp))
+                psi = Phi @ psi + jnp.outer(Jt - Jdt, (cols == js).astype(Phi.dtype)) + jnp.outer(Jdt, (cols == je).astype(Phi.dtype))
+            on = j0 >= 0                                         # an impulse (a patch has none): its velocity change and its 3 columns
+            x = x.at[3:].add(jnp.where(on, jax.lax.dynamic_slice(p, (jnp.maximum(j0, 0),), (3,)), 0.0))
+            psi = psi.at[3:].add(((cols[None, :] == (j0 + three)[:, None]) & on).astype(psi.dtype))
+            return (x, psi, tk), (tk, x, psi)
+
+        _, (ts, xs, ps) = jax.lax.scan(body, (x, psi, jnp.zeros(())), Trajectory._boundaries(ch))
+        return jnp.concatenate([jnp.zeros((1,)), ts]), jnp.concatenate([x[None], xs]), jnp.concatenate([psi[None], ps])
 
     @staticmethod
     def _switch(ch, i, fn):
@@ -306,20 +316,22 @@ class Trajectory:
 
     # ---------------------------------------------------------------------------------------------------- the state as a function of p
     def _plain_state(self, ch, t, p):
-        x, tp, xa, ta = p[ch.i0:ch.i0 + 6], jnp.zeros(()), [], []
-        xa.append(x), ta.append(tp)
-        segs = ch.arc_segments()
-        eps = dict(ch.epochs)
-        for a, (j0, k) in enumerate(ch.boundary_list()):
-            tk = self.t_imp[k] + (p[eps[k]] if k in eps else 0.0)            # an execution-time error moves the impulse
-            x = segs[a].propagate(x, tk - tp)
-            if segs[a + 1] is not segs[a]:
-                x = x + _offset(segs[a], tk) - _offset(segs[a + 1], tk)
-            if j0 is not None:
-                x = x.at[3:].add(p[j0:j0 + 3])
-            xa.append(x), ta.append(tk)
-            tp = tk
-        ta_, xa_ = jnp.stack(ta), jnp.stack(xa)
+        x = p[ch.i0:ch.i0 + 6]
+        if ch.boundary_list():
+            def body(carry, b):
+                x, tp = carry
+                a, j0, k, _, je = b
+                tk = self.t_imp[k] + jnp.where(je >= 0, p[jnp.maximum(je, 0)], 0.0)         # an execution-time error moves the impulse
+                x = Trajectory._switch(ch, a, lambda sg: sg.propagate(x, tk - tp))
+                # a patch changes the frame offset (zero when the next arc has the same segment: the same value subtracted)
+                x = x + Trajectory._switch(ch, a, lambda sg: _offset(sg, tk)) - Trajectory._switch(ch, a + 1, lambda sg: _offset(sg, tk))
+                x = x.at[3:].add(jnp.where(j0 >= 0, jax.lax.dynamic_slice(p, (jnp.maximum(j0, 0),), (3,)), 0.0))
+                return (x, tk), (tk, x)
+
+            _, (ts, xs) = jax.lax.scan(body, (x, jnp.zeros(())), Trajectory._boundaries(ch))
+            ta_, xa_ = jnp.concatenate([jnp.zeros((1,)), ts]), jnp.concatenate([x[None], xs])
+        else:
+            ta_, xa_ = jnp.zeros((1,)), x[None]
         i = jnp.sum(t >= ta_[1:]).astype(jnp.int32)
         return self._switch(ch, i, lambda sg: sg.propagate(xa_[i], t - ta_[i]) + _offset(sg, t))
 

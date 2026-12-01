@@ -63,6 +63,12 @@ def available_end(p: PassTable, t):
     return jnp.where(p.batch, batch, stream)
 
 
+def complete_time(p: PassTable):
+    """(K,) the time from which the whole of every pass has arrived: `available_end(p, t) >= p.b` exactly when `t >= complete_time(p)`
+    (streaming: the last sample, b, arrives at b + latency; batch: the pass arrives at b + latency)."""
+    return p.b + p.latency
+
+
 def arrived(e: EventTable, t):
     """(E,) 1.0 for the events that have arrived by time t, else 0.0."""
     return (e.t + e.latency <= t).astype(float)
