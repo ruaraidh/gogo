@@ -287,14 +287,23 @@ forward by \(\Phi\) ([Information form](principles/information.md)). More views 
 velocity, Kepler elements, \(C_E=E\,P\,E^\top\) with \(E\) the element Jacobian) are in [`gogo/metrics.py`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/metrics.py), for example
 [`element_covariance`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/metrics.py#L133-136).
 
-### 6.7 Evolution over time: compress completed passes
+### 6.7 Evolution over time: one pass forward in time
 
 Evaluating `knowledge_at` at every epoch would re-integrate every completed pass again and again. [`_evolution_cov`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/information.py#L238-262) instead computes the rows of every
-**full** pass once and compresses each to a square-root factor \(R_k=\operatorname{qr}(A_k)\) (an \(n\times n\) triangle, \(\Lambda_k=R_k^\top R_k\)). At each epoch
-it stacks the identity, the factors of the passes completed by \(t\), the fresh rows of the (few) passes in progress, and the events, and does one QR. `max_active`
-is the largest number of overlapping passes ([`max_concurrent`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L71-79)); under `jit`/`grad` the schedule is traced, so pass it explicitly or
-every pass is treated as possibly active (correct, slower). The result equals `knowledge_at` to about \(10^{-11}\) and is differentiable.
+**full** pass once and walks forward in time (one `lax.scan`) over the passes, the events and the evaluation times, sorted by when they take effect:
+a pass whose data have all arrived ([`complete_time`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L66-70), the time from which `available_end` reaches its end) and an event that has arrived are
+folded once into a running square-root information factor \(R\) (\(n\times n\), starting from the identity of the prior: \(R \leftarrow \operatorname{qr}([R; A_k])\));
+at an evaluation time the fresh rows of the (few) passes in progress are added to a copy of \(R\) and one QR gives the covariance. At equal times a pass or an event comes
+before an evaluation time, which is the arrival rule (in at \(t \ge\) its time). The work is (passes + events + evaluation times) \(\times\, n^3\) and the memory \(n^2\);
+stacking the factors of all completed passes at every epoch, as before, cost passes \(\times\, n^3\) per epoch, which random accelerations (3 parameters per
+interval) made unaffordable. `max_active` is the largest number of overlapping passes ([`max_concurrent`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/sources.py#L71-79)); under `jit` the schedule is traced, so pass it explicitly or
+every pass is treated as possibly active (correct, slower). The result equals the knowledge computed at each time on its own (`state_covariance`) to rounding
+(`tests/test_fast_noise.py`, with latency, events, manoeuvres and random accelerations, at the exact arrival of passes). Gradients go through the single-epoch
+path (`parameter_covariance`), not through the evolution.
 Evaluation times are a regular grid **plus the start and end of every pass** ([`sample_times`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/scenario.py#L173-179)), which is the plot convention.
+
+The chain of a body ([`_own_arcs`](https://gitlab.esa.int/RuaraidhMackenzie/gogo/-/blob/main/gogo/core/trajectory.py#L204-240)) is one `lax.scan` over its boundaries (impulses, patches), with a `lax.switch` for the segment of each arc, so the compiled program does
+not grow with the number of impulses: a random acceleration adds an impulse every interval.
 
 ### 6.8 Gradients
 
