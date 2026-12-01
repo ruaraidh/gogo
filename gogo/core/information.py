@@ -26,7 +26,7 @@ from jax import tree_util
 
 from . import observables as O
 from .geometry import Geometry
-from .sources import EventTable, PassTable, Sources, arrived, available_end, max_concurrent
+from .sources import complete_time, EventTable, PassTable, Sources, arrived, available_end, max_concurrent
 from .trajectory import Trajectory
 
 NQ = 12     # Gauss-Legendre nodes per weight-profile segment
@@ -235,8 +235,25 @@ def delay_sweep(model: Model, src: Sources, t, delays, nq: int = NQ):
 
 
 # ------------------------------------------------------------------------------------------------------------ evolution
+def _merge(R, rows):
+    """The upper-triangular factor of [R; rows]: the square-root information R with the information of `rows` added."""
+    return jnp.linalg.qr(jnp.concatenate([R, rows], axis=0), mode="reduced")[1]
+
+
+STACK_MAX_N = 24      # up to this many parameters the evolution stacks every completed pass at every sample, in parallel over the samples (fastest
+                      # for small problems); above it, one pass forward in time (random accelerations add 3 parameters per interval)
+
+
 def _evolution_cov(model: Model, src: Sources, t_grid, nq: int, max_active: int, out=None):
-    """`out(arcs, Pq, t)` maps the parameter covariance at t to the quantity wanted (default: the state covariance)."""
+    """`out(arcs, Pq, t)` maps the parameter covariance at t to the quantity wanted (default: the state covariance). Two evaluations of the
+    same knowledge: `_evolution_stacked` for up to `STACK_MAX_N` parameters, `_evolution_forward` above."""
+    f = _evolution_stacked if model.n <= STACK_MAX_N else _evolution_forward
+    return f(model, src, t_grid, nq, max_active, out)
+
+
+def _evolution_stacked(model: Model, src: Sources, t_grid, nq: int, max_active: int, out=None):
+    """Every sample on its own, in parallel (`vmap`): the identity, the factors of the passes completed by t, the fresh rows of the passes in
+    progress and the events, one QR. Passes x n^3 per sample: cheap for a few parameters."""
     out = out or (lambda arcs, Pq, t: state_covariance_from(model, arcs, Pq, t))
     n, tr = model.n, model.trajectory
     arcs = tr.arcs()
@@ -260,6 +277,54 @@ def _evolution_cov(model: Model, src: Sources, t_grid, nq: int, max_active: int,
         return out(arcs, _covariance_from_rows(jnp.concatenate(blocks, axis=0)), t)
 
     return jax.vmap(one)(t_grid)
+
+
+def _evolution_forward(model: Model, src: Sources, t_grid, nq: int, max_active: int, out=None):
+    """One pass forward in time (`lax.scan`) over the passes, the events and the sample times, sorted by the time they take effect: a pass that
+    has fully arrived (`complete_time`) and an event that has arrived are folded once into a running square-root information factor R (n, n);
+    at a sample, the passes that are partly in are added to a copy of R. The work is (passes + events + samples) x n^3 and the memory n^2,
+    instead of passes x n^3 per sample: what keeps random accelerations (3 parameters per interval) affordable. The information is the same
+    sum as when every sample stacks all its rows; only the order of the rounding differs."""
+    out = out or (lambda arcs, Pq, t: state_covariance_from(model, arcs, Pq, t))
+    n, tr = model.n, model.trajectory
+    arcs = tr.arcs()
+    p, ev = src.passes, src.events
+    t_grid = jnp.asarray(t_grid, float)
+    K, T = p.a.shape[0], t_grid.shape[0]
+    rows_full = pass_rows(model, arcs, p, p.b, nq)                               # (K, r, n): every pass, all its data
+    ev_rows = None if ev is None else event_rows(model, arcs, ev)                # (E, M, n), weights included
+    E = 0 if ev is None else ev.t.shape[0]
+    m = min(max_active, K)
+    # the items in the order they take effect; at equal times a pass or an event comes before a sample (it is in at t >= its time)
+    when = jnp.concatenate([complete_time(p)] + ([ev.t + ev.latency] if E else []) + [t_grid])
+    kind = jnp.concatenate([jnp.zeros(K, jnp.int32), jnp.ones(E, jnp.int32), jnp.full(T, 2, jnp.int32)])
+    item = jnp.concatenate([jnp.arange(K), jnp.arange(E), jnp.arange(T)]).astype(jnp.int32)
+    order = jnp.lexsort((kind, when))
+    kind, item = kind[order], item[order]
+
+    def sample(R, j):
+        t = t_grid[j]
+        be = available_end(p, t)
+        active = (be > p.a) & (be < p.b)
+        idx = jax.lax.top_k(active.astype(jnp.float64), m)[1]                    # passes that are partly in
+        on = active[idx]
+        b_i = jnp.where(on, be[idx], p.a[idx])                                   # padding: an empty pass
+        fresh = pass_rows(model, arcs, p, b_i, nq, idx=idx)
+        return out(arcs, _covariance_from_rows(jnp.concatenate([R, fresh.reshape(-1, n)], axis=0)), t)
+
+    y0 = jax.eval_shape(sample, jnp.eye(n), 0)
+    zero = jnp.zeros(y0.shape, y0.dtype)
+    branches = [(lambda R, i: (_merge(R, rows_full[i]), zero)) if K else (lambda R, i: (R, zero))]
+    branches.append((lambda R, i: (_merge(R, ev_rows[i]), zero)) if E else (lambda R, i: (R, zero)))
+    branches.append(lambda R, i: (R, sample(R, i)))
+
+    def step(R, ki):
+        k, i = ki
+        return jax.lax.switch(k, branches, R, i)
+
+    _, ys = jax.lax.scan(step, jnp.eye(n), (kind, item))                         # the prior: identity rows of the normalised parameters
+    pos = jnp.zeros(T, jnp.int32).at[jnp.where(kind == 2, item, T)].set(jnp.arange(K + E + T, dtype=jnp.int32), mode="drop")
+    return ys[pos]
 
 
 @partial(jax.jit, static_argnames=("nq", "max_active"))

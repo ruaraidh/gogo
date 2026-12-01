@@ -128,18 +128,25 @@ def _rtn_noise(reg: Registry, t_imp, chains, caches, t_epoch: float) -> None:
     rtn = [p for p in reg if getattr(p, "rtn", None) is not None]
     if not rtn:
         return
+    import jax
+    import jax.numpy as jnp
     from .information import rtn_axes
     traj = Trajectory(reg.p_nom, reg.scale, t_imp, chains, caches, t_epoch)
+    # the nominal states at the middle of every interval of every RTN process, in one compiled call (not one call per interval)
+    all_t = np.concatenate([np.asarray(p.rtn[1], float) for p in rtn])
+    states = np.asarray(jax.jit(jax.vmap(lambda t: traj.state(t, traj.p_nom)))(jnp.asarray(all_t)))
+    at = 0
     for p in rtn:
         body, times, sig, root = p.rtn
         D = np.zeros((3 * len(times), 3 * len(times)))
         ch = chains[body]
         for j, t in enumerate(times):
-            xs = np.asarray(traj.state(float(t), traj.p_nom))
+            xs = states[at + j]
             x = xs[6 * body:6 * body + 6]
             if ch.relative and not (ch.handover and t < float(t_imp[ch.arrive])):            # about the small body
                 x = x - xs[6 * ch.base:6 * ch.base + 6]
             D[3 * j:3 * j + 3, 3 * j:3 * j + 3] = np.asarray(rtn_axes(x)).T @ np.diag(sig)
+        at += len(times)
         p.factor = D if root is None else D @ np.kron(root, np.eye(3))
 
 

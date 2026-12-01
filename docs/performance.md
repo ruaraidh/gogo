@@ -43,6 +43,28 @@ the number of grid nodes: 0.1 s for the 28 nodes of the golden `proximity_manoeu
 integrations' worth. The cache is remembered per scenario (the tracking does not change it). Reading it is as fast as before (the same Hermite
 interpolation).
 
+## Random accelerations
+
+Random accelerations add 3 parameters and an impulse per interval. Two costs grew with them and were removed: the chain was traced once per
+impulse (now one `lax.scan` over the boundaries, so the compiled program does not grow), and the evolution stacked the factor of every completed
+pass at every epoch (now, above 24 parameters, one pass forward in time folds each pass in once: [Evolution over time](architecture.md#67-evolution-over-time-one-pass-forward-in-time)).
+The prior of RTN noise evaluates the nominal states of all its intervals in one compiled call. Nothing else changed: the numbers are the same.
+
+Venus flyby, 70 days, two stations (282 passes, 420 epochs), noise every 24 h (216 parameters), no compilation cache:
+
+| | Before | After |
+|---|---|---|
+| chain table (compile) | 24 s | 1.5 s (1.6 s without noise) |
+| `evolution`, first call | 62 s | 20 s (19 s without noise) |
+| `evolution`, again | 10.8 s | 1.8 s |
+| `covariance(at)` | 41 s | 12 s (13 s without noise) |
+| compile with RTN noise | 88 s | 7 s |
+
+Noise every 6 h (846 parameters) runs too (22 s for an evolution again), but the cost still grows as $n^3$ per epoch: much finer noise would need
+the noise parameters eliminated once no later data depend on them separately (a square-root information filter), which is not done. Warm evolution of the
+golden cases without noise is unchanged (cruise 8.9 ms, flyby 29 ms); the Kepler arc and the flyby with daily noise (36 and 39 parameters) went from
+111 to 62 ms and from 155 to 111 ms.
+
 ## DE440 and didi's Earth rotation (step G3)
 
 The geometry evaluates didi's environment: the Earth from DE440's Chebyshev segments, the stations through `BODY:EARTH` (the Earth rotation
